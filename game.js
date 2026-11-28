@@ -395,39 +395,41 @@ const texRamp = makeSoftTex(256, (ctx, s) => {
 // THREE.JS СЦЕНА, ТУМАН (FogExp2), ДАЛЬНОСТЬ КАМЕРЫ (far = 360) И CANNON-ES
 // ----------------------------------------------------------------------------
 const canvas = document.getElementById('game-canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 if ('SRGBColorSpace' in THREE) renderer.outputColorSpace = THREE.SRGBColorSpace;
 else renderer.outputEncoding = THREE.sRGBEncoding;
 
 const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xcce7ff);
 // Лёгкий атмосферный туман на горизонте — мягко окутывает дальние горные хребты
 scene.fog = new THREE.FogExp2(0xd6ecff, 0.0022);
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.22, 720);
 
-// Градиентное небо + солнце
+// Чистое реалистичное голубое небо с мягкими объёмными облаками высоко наверху (без гигантских деревьев HDRI)
 const sunDir = new THREE.Vector3(0.52, 0.68, 0.42).normalize();
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide,
   depthWrite: false,
   fog: false,
   uniforms: {
-    topColor:     { value: new THREE.Color(0x2884e8) },
-    midColor:     { value: new THREE.Color(0x8cd0ff) },
-    horizonColor: { value: new THREE.Color(0xfff0d4) },
+    topColor:     { value: new THREE.Color(0x1f6fd6) },
+    midColor:     { value: new THREE.Color(0x7ac3ff) },
+    horizonColor: { value: new THREE.Color(0xe3f2ff) },
     sunDirection: { value: sunDir },
+    uTime:        { value: 0.0 },
   },
   vertexShader: `
-    varying vec3 vWorldPos;
+    varying vec3 vDir;
     void main() {
+      vDir = normalize(position);
       vec4 wp = modelMatrix * vec4(position, 1.0);
-      vWorldPos = wp.xyz;
       gl_Position = projectionMatrix * viewMatrix * wp;
     }
   `,
@@ -436,15 +438,67 @@ const skyMat = new THREE.ShaderMaterial({
     uniform vec3 midColor;
     uniform vec3 horizonColor;
     uniform vec3 sunDirection;
-    varying vec3 vWorldPos;
+    uniform float uTime;
+    varying vec3 vDir;
+
+    float hash21(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+
+    float vnoise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = hash21(i);
+      float b = hash21(i + vec2(1.0, 0.0));
+      float c = hash21(i + vec2(0.0, 1.0));
+      float d = hash21(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+
+    float cloudFbm(vec2 p) {
+      float v = 0.0;
+      float amp = 0.54;
+      for (int i = 0; i < 4; i++) {
+        v += amp * vnoise(p);
+        p = p * 2.07 + vec2(13.4, -7.8);
+        amp *= 0.5;
+      }
+      return v;
+    }
+
     void main() {
-      vec3 dir = normalize(vWorldPos);
+      vec3 dir = normalize(vDir);
       float h = clamp(dir.y, 0.0, 1.0);
-      vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.24, h));
-      col = mix(col, topColor, smoothstep(0.20, 0.85, h));
+
+      // Чистый естественный градиент дневного неба
+      vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.28, h));
+      col = mix(col, topColor, smoothstep(0.22, 0.88, h));
+
+      // Мягкий солнечный ореол и диск солнца
       float sunAmt = max(dot(dir, sunDirection), 0.0);
-      col += vec3(1.0, 0.94, 0.76) * pow(sunAmt, 36.0) * 0.55;
-      col += vec3(1.0, 0.98, 0.90) * smoothstep(0.996, 0.999, sunAmt) * 0.9;
+      col += vec3(1.0, 0.94, 0.78) * pow(sunAmt, 24.0) * 0.42;
+      col += vec3(1.0, 0.98, 0.92) * smoothstep(0.996, 0.9992, sunAmt) * 0.85;
+
+      // Мягкие объёмные облака высоко над горами (плавно растворяются к горизонту)
+      if (dir.y > 0.06) {
+        vec2 cloudUV = dir.xz / (dir.y + 0.24) * 1.45 + vec2(uTime * 0.008, uTime * 0.004);
+        float cBase = cloudFbm(cloudUV);
+        float cDetail = cloudFbm(cloudUV * 2.1 - vec2(uTime * 0.005, 0.0));
+        float density = smoothstep(0.50, 0.78, cBase * 0.76 + cDetail * 0.24);
+        float horizonFade = smoothstep(0.08, 0.30, dir.y);
+        float cloudAlpha = density * horizonFade * 0.78;
+
+        // Светлая солнечная кромка и мягкая голубоватая тень снизу облака
+        float shade = smoothstep(0.46, 0.76, cBase);
+        vec3 cloudShadow = vec3(0.76, 0.84, 0.94);
+        vec3 cloudLit = vec3(1.0, 0.99, 0.97) + vec3(0.08, 0.05, 0.0) * pow(sunAmt, 6.0);
+        vec3 cloudCol = mix(cloudShadow, cloudLit, 0.45 + 0.55 * shade);
+        col = mix(col, cloudCol, cloudAlpha);
+      }
+
       gl_FragColor = vec4(col, 1.0);
     }
   `,
@@ -452,11 +506,11 @@ const skyMat = new THREE.ShaderMaterial({
 const skyDome = new THREE.Mesh(new THREE.SphereGeometry(620, 24, 16), skyMat);
 scene.add(skyDome);
 
-const hemiLight = new THREE.HemisphereLight(0xdff3ff, 0x4d7334, 0.85);
+const hemiLight = new THREE.HemisphereLight(0xdff3ff, 0x4d7334, 0.82);
 scene.add(hemiLight);
 
-// Фотореалистичное HDRI-небо и освещение (DayEnvironmentHDRI107_1K_HDR.exr через EXRLoader + PMREMGenerator)
-// До загрузки EXR работает мгновенный процедурный fallback, после загрузки skyDome убирается.
+// Фотореалистичное HDRI-освещение (DayEnvironmentHDRI107_1K_HDR.exr через EXRLoader + PMREMGenerator):
+// ставится ТОЛЬКО в scene.environment для бликов на воде, машинах и коже хряка — фон остаётся чистым небом!
 (function setupHDRIEnvironment() {
   let fallbackEnvRT = null;
   try {
@@ -495,15 +549,9 @@ scene.add(hemiLight);
         const pmrem = new THREE.PMREMGenerator(renderer);
         pmrem.compileEquirectangularShader();
         const envRT = pmrem.fromEquirectangular(exrTexture);
+        // Оставляем EXR только для отражений и освещения (scene.environment), не показывая его на фоне!
         scene.environment = envRT.texture;
-        scene.background = envRT.texture;
-        if ('backgroundBlurriness' in scene) scene.backgroundBlurriness = 0.0;
-        if ('backgroundIntensity' in scene) scene.backgroundIntensity = 1.0;
-
-        // Убираем запасной градиентный купол и чуть приглушаем HemisphereLight под живой HDRI
-        skyDome.visible = false;
-        scene.remove(skyDome);
-        hemiLight.intensity = 0.45;
+        hemiLight.intensity = 0.52;
 
         exrTexture.dispose();
         pmrem.dispose();
@@ -517,7 +565,7 @@ scene.add(hemiLight);
     },
     undefined,
     (err) => {
-      console.warn('HDRI ./textures/DayEnvironmentHDRI107_1K_HDR.exr не загружен, оставлен запасной небосвод:', err);
+      console.warn('HDRI ./textures/DayEnvironmentHDRI107_1K_HDR.exr не загружен, оставлено базовое освещение:', err);
     }
   );
 })();
@@ -526,8 +574,8 @@ sun.position.copy(sunDir).multiplyScalar(95);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.near = 15;
-sun.shadow.camera.far = 220;
-const shD = 70;
+sun.shadow.camera.far = 210;
+const shD = isMobile ? 54 : 70;
 sun.shadow.camera.left = -shD;
 sun.shadow.camera.right = shD;
 sun.shadow.camera.top = shD;
@@ -678,6 +726,45 @@ function updateCombo(dt) {
 const particles = [];
 const particleGeo = new THREE.DodecahedronGeometry(0.18, 0);
 const splinterGeo = new THREE.BoxGeometry(0.38, 0.08, 0.12);
+// Мелкие полупрозрачные капли воды (в 3 раза меньше обычных частиц, opacity: 0.7)
+const waterDropGeo = new THREE.SphereGeometry(0.056, 6, 5);
+const waterDropMat = new THREE.MeshStandardMaterial({
+  color: 0xd8f4ff,
+  roughness: 0.12,
+  metalness: 0.08,
+  transparent: true,
+  opacity: 0.7,
+  depthWrite: false,
+});
+
+function spawnWaterSplash(pos, count = 12, intensity = 1.0) {
+  const dropCount = isMobile ? Math.max(6, Math.round(count * 0.75)) : count;
+  for (let i = 0; i < dropCount; i++) {
+    const m = new THREE.Mesh(waterDropGeo, waterDropMat);
+    const ang = Math.random() * Math.PI * 2;
+    const rOff = 0.15 + Math.random() * 0.45 * intensity;
+    m.position.set(
+      pos.x + Math.cos(ang) * rOff,
+      Math.max(0.20, pos.y + 0.12),
+      pos.z + Math.sin(ang) * rOff
+    );
+    const sc = (0.72 + Math.random() * 0.56) * Math.min(1.25, intensity);
+    m.scale.set(sc * 0.85, sc * 1.15, sc * 0.85);
+    scene.add(m);
+    const horizSpd = (1.4 + Math.random() * 2.8) * intensity;
+    const upSpd = (3.4 + Math.random() * 4.2) * intensity;
+    particles.push({
+      mesh: m,
+      vx: Math.cos(ang) * horizSpd,
+      vy: upSpd,
+      vz: Math.sin(ang) * horizSpd,
+      life: 0.52 + Math.random() * 0.36,
+      maxLife: 0.88,
+      baseScale: sc,
+      isWaterDrop: true,
+    });
+  }
+}
 
 function spawnBurst(pos, colorHex, count = 10, speed = 8, scaleMul = 1, isSplinter = false) {
   const mat = new THREE.MeshStandardMaterial({
@@ -776,6 +863,21 @@ function getTerrainHeight(x, z) {
   return hillHeight * flatMask;
 }
 
+// Минимальная высота рельефа под опорным пятном радиуса r — чтобы крупные объекты на склонах не висели краем в воздухе
+function getMinTerrainHeightInRadius(x, z, r = 0.5) {
+  let minH = getTerrainHeight(x, z);
+  if (r <= 0.05) return minH;
+  const h1 = getTerrainHeight(x + r, z);
+  const h2 = getTerrainHeight(x - r, z);
+  const h3 = getTerrainHeight(x, z + r);
+  const h4 = getTerrainHeight(x, z - r);
+  if (h1 < minH) minH = h1;
+  if (h2 < minH) minH = h2;
+  if (h3 < minH) minH = h3;
+  if (h4 < minH) minH = h4;
+  return minH;
+}
+
 // 1. ОТКРЫТЫЙ МИР 500x500: 5 ТЕМАТИЧЕСКИХ БИОМОВ + ПУЛ КОЛЛАЙДЕРОВ ДЕРЕВЬЕВ
 // ----------------------------------------------------------------------------
 const trampolines = [];
@@ -786,6 +888,7 @@ let windmillBlades = null;
 let windmillHubWorld = new THREE.Vector3(16, 13.5, -152);
 let lakeMesh = null;
 let waterSplashCooldown = 0;
+let wasInLakeWater = false;
 
 // Пул статических цилиндрических коллайдеров (активируются только в радиусе 30м!)
 const TREE_COLLIDER_POOL_SIZE = 28;
@@ -903,8 +1006,9 @@ function placeKenneyModel({
   loadModel(filename).then((model) => {
     if (!model) return; // Мягкий fallback остаётся на месте
 
+    const worldYBase = yBase + getTerrainHeight(x, z);
     const holder = new THREE.Group();
-    holder.position.set(x, yBase, z);
+    holder.position.set(x, worldYBase, z);
     holder.rotation.y = yaw;
 
     const inner = new THREE.Group();
@@ -959,7 +1063,7 @@ function placeKenneyModel({
     const body = new CANNON.Body({
       mass: 0,
       material: matWorld,
-      position: new CANNON.Vec3(x, yBase + finalSize.y / 2, z),
+      position: new CANNON.Vec3(x, worldYBase + finalSize.y / 2, z),
     });
     body.quaternion.setFromEuler(0, yaw, 0);
     body.addShape(new CANNON.Box(new CANNON.Vec3(
@@ -1855,16 +1959,16 @@ function addContrastingWindowsToHouse(innerRoot, finalSize, houseSeed = 0) {
 
   innerRoot.add(winGroup);
 
-  // Вешаем реалистичные роллеты (rollershutter_window_03_1k.gltf) на фасад каждого второго дома (с выносом от стены)
+  // Вешаем реалистичные роллеты (rollershutter_window_03_1k.gltf) на фасад каждого второго дома (строго по плоскости стены)
   if ((houseSeed % 2) === 0) {
     const shutterY = Math.min(h * 0.34, Math.max(1.55, h * 0.27));
-    const zShutter = probeFlatWall(new THREE.Vector3(wallCx, shutterY, wallMaxZ + 2.5), dFront, nFront, 0.95, 0.70, 'x');
+    const zShutter = probeFlatWall(new THREE.Vector3(wallCx, shutterY, wallMaxZ + 2.5), dFront, nFront, 1.05, 0.75, 'x');
     if (zShutter !== null) {
-      loadNormalizedGltfTemplate('rollershutter_window_03_1k.gltf', 2.35, 'maxHoriz', false).then((tpl) => {
+      loadNormalizedGltfTemplate('rollershutter_window_03_1k.gltf', 2.2, 'maxHoriz', false, false, true).then((tpl) => {
         if (!tpl) return;
         const sh = tpl.template.clone(true);
-        const halfD = Math.max(0.05, tpl.size.z * 0.5);
-        sh.position.set(wallCx, shutterY, zShutter + halfD + 0.02);
+        const halfD = Math.min(0.18, Math.max(0.03, tpl.size.z * 0.5));
+        sh.position.set(wallCx, shutterY, zShutter + halfD);
         winGroup.add(sh);
       });
     }
@@ -2432,7 +2536,7 @@ function buildWorld() {
   buildMountainRidgeRing();
 
   // Скалы и валуны у подножия горного хребта по периметру с PBR-текстурой Rock030_1K-JPG
-  const RIM_ROCK_COUNT = isMobile ? 110 : 160;
+  const RIM_ROCK_COUNT = isMobile ? 64 : 105;
   const rimRockGeo = new THREE.DodecahedronGeometry(1.0, 0);
   const rimRockMat = loadPBRMaterial('Rock030_1K-JPG', 2, 2, {
     fallbackRoughness: 0.92,
@@ -2442,17 +2546,19 @@ function buildWorld() {
     normalScale: 0.85,
   });
   const rimRockInst = new THREE.InstancedMesh(rimRockGeo, rimRockMat, RIM_ROCK_COUNT);
+  rimRockInst.castShadow = false;
+  rimRockInst.receiveShadow = !isMobile;
   const rimDummy = new THREE.Object3D();
   const rimCol = new THREE.Color();
   for (let i = 0; i < RIM_ROCK_COUNT; i++) {
     const side = i % 4;
-    const along = (Math.random() - 0.5) * (WORLD_SIZE - 8);
-    const offset = HALF_WORLD - 2 + Math.random() * 8;
+    const along = (Math.random() - 0.5) * (WORLD_SIZE - 10);
+    const offset = HALF_WORLD - 4 + Math.random() * 6;
     const rx = side === 0 ? along : (side === 1 ? along : (side === 2 ? -offset : offset));
     const rz = side === 0 ? -offset : (side === 1 ? offset : along);
-    const sc = 2.0 + Math.random() * 2.6;
-    const ry = getTerrainHeight(rx, rz);
-    rimDummy.position.set(rx, ry + sc * 0.35, rz);
+    const sc = 2.0 + Math.random() * 2.4;
+    const ry = getMinTerrainHeightInRadius(rx, rz, sc * 0.65);
+    rimDummy.position.set(rx, ry + sc * 0.22, rz);
     rimDummy.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
     rimDummy.scale.set(sc * 1.2, sc * 0.85, sc);
     rimDummy.updateMatrix();
@@ -2465,20 +2571,20 @@ function buildWorld() {
   if (rimRockInst.instanceColor) rimRockInst.instanceColor.needsUpdate = true;
   scene.add(rimRockInst);
 
-  // Густая лесная опушка вдоль границ карты: ./models/pine_tree_low-poly.glb с привязкой к рельефу
-  const RIM_TREE_COUNT = isMobile ? 110 : 165;
+  // Лесная опушка вдоль границ карты: ./models/pine_tree_low-poly.glb с привязкой к рельефу
+  const RIM_TREE_COUNT = isMobile ? 64 : 110;
   const rimTreeTransforms = [];
   for (let i = 0; i < RIM_TREE_COUNT; i++) {
     const side = i % 4;
     const along = (Math.random() - 0.5) * (WORLD_SIZE - 12);
-    const offset = HALF_WORLD - 5 - Math.random() * 9;
+    const offset = HALF_WORLD - 6 - Math.random() * 9;
     const tx = side === 0 ? along : (side === 1 ? along : (side === 2 ? -offset : offset));
     const tz = side === 0 ? -offset : (side === 1 ? offset : along);
-    const hScale = 8.5 + Math.random() * 5.0;
+    const hScale = 8.5 + Math.random() * 4.8;
     const wScale = hScale * (0.85 + Math.random() * 0.25);
     rimTreeTransforms.push({
       x: tx,
-      y: getTerrainHeight(tx, tz) - 0.25,
+      y: getMinTerrainHeightInRadius(tx, tz, 0.9) - 0.35,
       z: tz,
       rotY: Math.random() * Math.PI * 2,
       sx: wScale,
@@ -2719,35 +2825,41 @@ function buildWorld() {
 
   function createTrampoline(x, z, radius = 2.6, power = 23.5, yBase = 0) {
     noTreeZones.push({ x, z, r: radius + 2.5 });
+    const groundY = getTerrainHeight(x, z);
+    const actualYBase = groundY + yBase;
     const g = new THREE.Group();
-    g.position.set(x, yBase, z);
+    g.position.set(x, actualYBase, z);
 
+    // Ножки всегда доходят строго до поверхности земли/дна, чтобы даже поднятые батуты не висели в воздухе
+    const legH = 0.82 + Math.max(0, yBase);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.8, 8), trampolineMetalMat);
-      leg.position.set(Math.cos(a) * (radius - 0.25), 0.4, Math.sin(a) * (radius - 0.25));
-      leg.castShadow = true;
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, legH, 8), trampolineMetalMat);
+      leg.position.set(Math.cos(a) * (radius - 0.25), 0.80 - legH * 0.5, Math.sin(a) * (radius - 0.25));
+      leg.castShadow = !isMobile;
       g.add(leg);
     }
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.26, 12, 28), trampolineMetalMat);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.26, 10, 24), trampolineMetalMat);
     rim.rotation.x = Math.PI / 2; rim.position.y = 0.82;
     rim.castShadow = true; rim.receiveShadow = true;
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(radius - 0.12, radius - 0.12, 0.14, 28), trampolineRubberMat);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(radius - 0.12, radius - 0.12, 0.14, 24), trampolineRubberMat);
     pad.position.y = 0.80; pad.receiveShadow = true;
     g.add(rim, pad);
     scene.add(g);
 
-    const body = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(x, yBase + 0.45, z) });
+    const body = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(x, actualYBase + 0.45, z) });
     body.addShape(new CANNON.Cylinder(radius + 0.1, radius + 0.1, 0.85, 14));
     world.addBody(body);
 
-    trampolines.push({ x, yBase, z, radius, power, group: g, pad, bounceAnim: 0, cooldowns: new Map() });
+    trampolines.push({ x, yBase: actualYBase, z, radius, power, group: g, pad, bounceAnim: 0, cooldowns: new Map() });
   }
 
   function createRamp(x, z, yaw, width = 6.2, length = 8.6, angle = 0.35, yBase = 0, isSkate = false) {
     noTreeZones.push({ x, z, r: Math.max(width, length) * 0.85 });
+    const groundY = getTerrainHeight(x, z);
+    const actualYBase = groundY + yBase;
     const thickness = 0.55;
-    const cy = yBase + (length / 2) * Math.sin(angle) - (thickness / 2) * Math.cos(angle) - 0.03;
+    const cy = actualYBase + (length / 2) * Math.sin(angle) - (thickness / 2) * Math.cos(angle) - 0.03;
     const rg = new THREE.Group();
     rg.position.set(x, 0, z);
     rg.rotation.y = yaw;
@@ -2772,11 +2884,12 @@ function buildWorld() {
     }
 
     const highH = length * Math.sin(angle);
+    const legH = highH + Math.max(0, yBase);
     const pMat = isSkate ? skateRailMetalMat : stdMat(0x403b38, 0.8);
     for (const sx of [-width / 2 + 0.45, width / 2 - 0.45]) {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.30, highH, 8), pMat);
-      p.position.set(sx, yBase + highH / 2, -length / 2 + 0.6);
-      p.castShadow = true;
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.30, legH, 8), pMat);
+      p.position.set(sx, groundY + legH / 2, -length / 2 + 0.6);
+      p.castShadow = !isMobile;
       rg.add(p);
     }
     scene.add(rg);
@@ -3205,10 +3318,10 @@ function buildWorld() {
   lakeBed.receiveShadow = true;
   scene.add(lakeBed);
 
-  // Полупрозрачная тёмно-бирюзовая вода с зеркальным отражением HDRI-неба (roughness: 0.08, metalness: 0.8) и анимацией волн
+  // Оптимизированная полупрозрачная тёмно-бирюзовая вода с зеркальными HDRI-бликами (roughness: 0.08, metalness: 0.8)
+  // и лёгкой анимацией смещения карты нормалей (без тяжёлого пересчёта вершин каждый кадр!)
   (function createAnimatedLakeWater() {
-    // Процедурная бесшовная normal-карта мелкой ряби на воде
-    const wSize = 128;
+    const wSize = 96;
     const wCanvas = document.createElement('canvas');
     wCanvas.width = wSize;
     wCanvas.height = wSize;
@@ -3220,8 +3333,8 @@ function buildWorld() {
       const ny = (y / wSize) * twoPi;
       for (let x = 0; x < wSize; x++) {
         const nx = (x / wSize) * twoPi;
-        const dhx = Math.cos(nx * 2 + ny) * 0.42 + Math.cos(nx * 4 - ny * 2) * 0.25 + Math.cos(nx * 6 + ny * 3) * 0.14;
-        const dhy = Math.sin(ny * 2 - nx) * 0.42 + Math.cos(ny * 5 + nx * 2) * 0.22 + Math.sin(ny * 7 - nx * 3) * 0.12;
+        const dhx = Math.cos(nx * 2 + ny) * 0.40 + Math.cos(nx * 4 - ny * 2) * 0.24;
+        const dhy = Math.sin(ny * 2 - nx) * 0.40 + Math.cos(ny * 5 + nx * 2) * 0.20;
         const len = Math.hypot(dhx, dhy, 1.0);
         const idx = (y * wSize + x) * 4;
         wd[idx]     = Math.round(((-dhx / len) * 0.5 + 0.5) * 255);
@@ -3237,69 +3350,24 @@ function buildWorld() {
     waterNormalTex.repeat.set(9, 9);
     waterNormalTex.needsUpdate = true;
 
-    // Разбитый по кольцам круглый меш озера для мягкой 3D-анимации волн
-    const radius = 32;
-    const rings = 14;
-    const segs = 44;
-    const vCount = 1 + rings * segs;
-    const pos = new Float32Array(vCount * 3);
-    const uvs = new Float32Array(vCount * 2);
-    const idx = [];
-    pos[0] = 0; pos[1] = 0; pos[2] = 0;
-    uvs[0] = 0.5; uvs[1] = 0.5;
-
-    let vi = 1;
-    for (let r = 1; r <= rings; r++) {
-      const frac = r / rings;
-      const rad = frac * radius;
-      for (let s = 0; s < segs; s++) {
-        const ang = (s / segs) * twoPi;
-        const vx = Math.cos(ang) * rad;
-        const vz = Math.sin(ang) * rad;
-        pos[vi * 3]     = vx;
-        pos[vi * 3 + 1] = 0;
-        pos[vi * 3 + 2] = vz;
-        uvs[vi * 2]     = 0.5 + (vx / (radius * 2));
-        uvs[vi * 2 + 1] = 0.5 + (vz / (radius * 2));
-        vi++;
-      }
-    }
-    for (let s = 0; s < segs; s++) {
-      const next = (s + 1) % segs;
-      idx.push(0, 1 + next, 1 + s);
-    }
-    for (let r = 1; r < rings; r++) {
-      const rowA = 1 + (r - 1) * segs;
-      const rowB = 1 + r * segs;
-      for (let s = 0; s < segs; s++) {
-        const next = (s + 1) % segs;
-        idx.push(rowA + s, rowA + next, rowB + s);
-        idx.push(rowA + next, rowB + next, rowB + s);
-      }
-    }
-
-    const lakeGeo = new THREE.BufferGeometry();
-    lakeGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    lakeGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    lakeGeo.setIndex(idx);
-    lakeGeo.computeVertexNormals();
+    const lakeGeo = new THREE.CircleGeometry(32, 36);
+    lakeGeo.rotateX(-Math.PI / 2);
 
     const lakeMat = new THREE.MeshStandardMaterial({
       color: 0x0b5f6e,
       roughness: 0.08,
       metalness: 0.8,
       normalMap: waterNormalTex,
-      normalScale: new THREE.Vector2(0.32, 0.32),
-      envMapIntensity: 1.55,
+      normalScale: new THREE.Vector2(0.30, 0.30),
+      envMapIntensity: 1.5,
       transparent: true,
       opacity: 0.78,
     });
 
     lakeMesh = new THREE.Mesh(lakeGeo, lakeMat);
     lakeMesh.position.set(0, 0.16, 156);
-    lakeMesh.receiveShadow = true;
+    lakeMesh.receiveShadow = false;
     lakeMesh.userData.waterNormalTex = waterNormalTex;
-    lakeMesh.userData.radius = radius;
     scene.add(lakeMesh);
   })();
 
@@ -3453,8 +3521,8 @@ function buildWorld() {
   const dummy = new THREE.Object3D();
   const tempColor = new THREE.Color();
 
-  // 1) КАМНИ (180 шт. через InstancedMesh — остаются всегда как природный декор)
-  const ROCK_COUNT = isMobile ? 140 : 210;
+  // 1) КАМНИ через InstancedMesh (без лишних теней и строго привязаны к рельефу)
+  const ROCK_COUNT = isMobile ? 70 : 120;
   const rockGeo = new THREE.DodecahedronGeometry(0.35, 0);
   const rockInstMat = loadPBRMaterial('Rock030_1K-JPG', 1, 1, {
     fallbackRoughness: 0.90,
@@ -3464,7 +3532,7 @@ function buildWorld() {
     normalScale: 0.75,
   });
   const rockInst = new THREE.InstancedMesh(rockGeo, rockInstMat, ROCK_COUNT);
-  rockInst.castShadow = !isMobile; rockInst.receiveShadow = true;
+  rockInst.castShadow = false; rockInst.receiveShadow = !isMobile;
 
   let placed = 0, tries = 0;
   while (placed < ROCK_COUNT && tries < ROCK_COUNT * 8) {
@@ -3472,8 +3540,9 @@ function buildWorld() {
     const x = (Math.random() - 0.5) * (WORLD_SIZE - 16);
     const z = (Math.random() - 0.5) * (WORLD_SIZE - 16);
     if (!isClearGround(x, z)) continue;
-    const s = 0.55 + Math.random() * 1.25;
-    dummy.position.set(x, getTerrainHeight(x, z) + s * 0.12, z);
+    const s = 0.55 + Math.random() * 1.15;
+    const ry = getMinTerrainHeightInRadius(x, z, s * 0.45);
+    dummy.position.set(x, ry + s * 0.04, z);
     dummy.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
     dummy.scale.set(s * 1.25, s * 0.72, s);
     dummy.updateMatrix();
@@ -3612,120 +3681,65 @@ function buildWorld() {
     return null;
   }
 
-  // 3a) Клонированные 3D-ёлки ./models/pine_tree_low-poly.glb со случайным поворотом по Y
+  // 3a) Оптимизированные 3D-ёлки ./models/pine_tree_low-poly.glb через InstancedMesh (60 FPS!)
   (function spawnPineTrees() {
-    const TREE_TOTAL = isMobile ? 76 : 112;
+    const TREE_TOTAL = isMobile ? 54 : 88;
     treePositions.length = 0;
-    const pineSpecs = [];
+    const pineTransforms = [];
     let cnt = 0, tr = 0;
     while (cnt < TREE_TOTAL && tr < TREE_TOTAL * 12) {
       tr++;
-      const x = cnt < 34 ? (-82 - Math.random() * 130) : (Math.random() - 0.5) * (WORLD_SIZE - 26);
-      const z = cnt < 34 ? ((Math.random() - 0.5) * 235) : (Math.random() - 0.5) * (WORLD_SIZE - 26);
+      const x = cnt < 26 ? (-82 - Math.random() * 130) : (Math.random() - 0.5) * (WORLD_SIZE - 26);
+      const z = cnt < 26 ? ((Math.random() - 0.5) * 235) : (Math.random() - 0.5) * (WORLD_SIZE - 26);
       if (!isClearGround(x, z)) continue;
 
       let tooClose = false;
       for (let k = Math.max(0, treePositions.length - 40); k < treePositions.length; k++) {
-        if (Math.hypot(x - treePositions[k].x, z - treePositions[k].z) < 5.8) { tooClose = true; break; }
+        if (Math.hypot(x - treePositions[k].x, z - treePositions[k].z) < 6.4) { tooClose = true; break; }
       }
       if (tooClose) continue;
 
-      const s = 0.78 + Math.random() * 0.48;
-      const sy = s * (0.90 + Math.random() * 0.30);
-      const rotY = Math.random() * Math.PI * 2;
+      const h = 7.4 + Math.random() * 4.2;
+      const w = h * (0.86 + Math.random() * 0.24);
       treePositions.push({ x, z });
-      pineSpecs.push({ x, z, s, sy, rotY });
+      pineTransforms.push({
+        x,
+        y: getMinTerrainHeightInRadius(x, z, 0.85) - 0.28,
+        z,
+        rotY: Math.random() * Math.PI * 2,
+        sx: w,
+        sy: h,
+        sz: w,
+      });
       cnt++;
     }
     updateTreeColliderPool();
 
-    loadModel('pine_tree_low-poly.glb').then((rawPine) => {
-      if (!rawPine) {
+    loadPlantVariants('pine_tree_low-poly.glb', 'height').then((variants) => {
+      if (!variants) {
         spawnFallbackTreesAndBushes();
         return;
       }
-
-      // Нормализуем шаблон ёлки 1 раз (высота ~9.2м, центр по X/Z, основание строго на y = 0)
-      const pineTemplate = new THREE.Group();
-      pineTemplate.add(rawPine);
-      rawPine.updateMatrixWorld(true);
-      const rawBox = new THREE.Box3().setFromObject(rawPine);
-      const rawSize = new THREE.Vector3();
-      rawBox.getSize(rawSize);
-      const normScale = 9.2 / Math.max(0.01, rawSize.y);
-      rawPine.scale.multiplyScalar(normScale);
-
-      pineTemplate.updateMatrixWorld(true);
-      const scaledBox = new THREE.Box3().setFromObject(pineTemplate);
-      const center = new THREE.Vector3();
-      scaledBox.getCenter(center);
-      rawPine.position.x -= center.x;
-      rawPine.position.z -= center.z;
-      rawPine.position.y -= scaledBox.min.y;
-      rawPine.traverse((obj) => {
-        if (obj.isMesh) {
-          obj.castShadow = true;
-          obj.receiveShadow = false;
-        }
-      });
-
-      const pineGroup = new THREE.Group();
-      pineGroup.name = 'pine_trees_group';
-      for (const sp of pineSpecs) {
-        const clone = pineTemplate.clone(true);
-        clone.position.set(sp.x, getTerrainHeight(sp.x, sp.z) - 0.18, sp.z);
-        clone.rotation.y = sp.rotY;
-        clone.scale.set(sp.s, sp.sy, sp.s);
-        pineGroup.add(clone);
-      }
-      scene.add(pineGroup);
+      buildInstancedPlantGroup(variants, pineTransforms, { castShadow: !isMobile, receiveShadow: false });
     });
   })();
 
-  // 3b) ~150 пучков 3D-травы (grass_medium_01_1k.gltf) — без теней для 60 FPS на Android
+  // 3b) Пучки 3D-травы (grass_medium_01_1k.gltf) — без теней, строго на поверхности холмов
   loadPlantVariants('grass_medium_01_1k.gltf', 'height').then((variants) => {
     if (!variants) {
       spawnFallbackGrass();
       return;
     }
     const transforms = [];
-    const targetCount = 150;
+    const targetCount = isMobile ? 85 : 135;
     for (let i = 0; i < targetCount; i++) {
       const pt = sampleMeadowPoint(true);
       if (!pt) continue;
-      const h = 0.45 + Math.random() * 0.42;
+      const h = 0.45 + Math.random() * 0.40;
       const w = h * (0.85 + Math.random() * 0.35);
       transforms.push({
         x: pt.x,
-        y: getTerrainHeight(pt.x, pt.z) - 0.05,
-        z: pt.z,
-        rotY: Math.random() * Math.PI * 2,
-        tiltX: (Math.random() - 0.5) * 0.12,
-        tiltZ: (Math.random() - 0.5) * 0.12,
-        sx: w,
-        sy: h,
-        sz: w,
-      });
-    }
-    buildInstancedPlantGroup(variants, transforms, { castShadow: false, receiveShadow: false });
-  });
-
-  // 3c) ~100 полевых цветов (flower_empodium_1k.gltf) — без теней
-  loadPlantVariants('flower_empodium_1k.gltf', 'height').then((variants) => {
-    if (!variants) {
-      spawnFallbackFlowers();
-      return;
-    }
-    const transforms = [];
-    const targetCount = 100;
-    for (let i = 0; i < targetCount; i++) {
-      const pt = sampleMeadowPoint(true);
-      if (!pt) continue;
-      const h = 0.38 + Math.random() * 0.32;
-      const w = h * (0.9 + Math.random() * 0.25);
-      transforms.push({
-        x: pt.x,
-        y: getTerrainHeight(pt.x, pt.z) - 0.05,
+        y: getMinTerrainHeightInRadius(pt.x, pt.z, 0.35) - 0.06,
         z: pt.z,
         rotY: Math.random() * Math.PI * 2,
         tiltX: (Math.random() - 0.5) * 0.10,
@@ -3738,40 +3752,69 @@ function buildWorld() {
     buildInstancedPlantGroup(variants, transforms, { castShadow: false, receiveShadow: false });
   });
 
-  // 3d) ~25 сухих веток и коряг (dry_branches_medium_01_1k.gltf) в лесу и у озера — без теней
+  // 3c) Полевые цветы (flower_empodium_1k.gltf) — без теней, строго на поверхности холмов
+  loadPlantVariants('flower_empodium_1k.gltf', 'height').then((variants) => {
+    if (!variants) {
+      spawnFallbackFlowers();
+      return;
+    }
+    const transforms = [];
+    const targetCount = isMobile ? 55 : 90;
+    for (let i = 0; i < targetCount; i++) {
+      const pt = sampleMeadowPoint(true);
+      if (!pt) continue;
+      const h = 0.38 + Math.random() * 0.30;
+      const w = h * (0.9 + Math.random() * 0.25);
+      transforms.push({
+        x: pt.x,
+        y: getMinTerrainHeightInRadius(pt.x, pt.z, 0.30) - 0.06,
+        z: pt.z,
+        rotY: Math.random() * Math.PI * 2,
+        tiltX: (Math.random() - 0.5) * 0.08,
+        tiltZ: (Math.random() - 0.5) * 0.08,
+        sx: w,
+        sy: h,
+        sz: w,
+      });
+    }
+    buildInstancedPlantGroup(variants, transforms, { castShadow: false, receiveShadow: false });
+  });
+
+  // 3d) Сухие ветки и коряги (dry_branches_medium_01_1k.gltf) в лесу и на берегу — строго на земле (не в воде и не на домах)
   loadPlantVariants('dry_branches_medium_01_1k.gltf', 'maxHoriz').then((variants) => {
     if (!variants) return;
     const transforms = [];
-    const targetCount = 25;
+    const targetCount = isMobile ? 14 : 20;
     for (let i = 0; i < targetCount; i++) {
       let x = 0, z = 0, ok = false;
       for (let attempt = 0; attempt < 35; attempt++) {
-        if (i < 15) {
-          x = -78 - Math.random() * 137;
-          z = (Math.random() - 0.5) * 290;
+        if (i < 10) {
+          x = -80 - Math.random() * 130;
+          z = (Math.random() - 0.5) * 260;
           if (!isClearGround(x, z)) continue;
         } else {
           const ang = Math.random() * Math.PI * 2;
-          const rad = 34 + Math.random() * 34;
+          const rad = 35 + Math.random() * 11; // строго на плоском песчаном пляже вокруг озера
           x = Math.cos(ang) * rad;
           z = 156 + Math.sin(ang) * rad;
-          if (Math.abs(x) < 6.5 && z < 146) continue;
-          if (Math.abs(x) > HALF_WORLD - 12 || Math.abs(z) > HALF_WORLD - 12) continue;
+          if (Math.hypot(x, z - 156) < 34.5) continue;
+          if (Math.abs(x) < 7.5 && z < 156) continue;
+          if (Math.hypot(x + 30, z - 124) < 12 || Math.hypot(x - 30, z - 126) < 12) continue;
         }
         ok = true;
         break;
       }
       if (!ok) continue;
-      const len = 1.45 + Math.random() * 1.45;
+      const len = 1.35 + Math.random() * 1.15;
       transforms.push({
         x,
-        y: getTerrainHeight(x, z) - 0.04,
+        y: getMinTerrainHeightInRadius(x, z, len * 0.4) - 0.06,
         z,
         rotY: Math.random() * Math.PI * 2,
-        tiltX: (Math.random() - 0.5) * 0.14,
-        tiltZ: (Math.random() - 0.5) * 0.14,
+        tiltX: 0,
+        tiltZ: 0,
         sx: len,
-        sy: len * (0.85 + Math.random() * 0.3),
+        sy: len * 0.85,
         sz: len,
       });
     }
@@ -4058,8 +4101,8 @@ function updateGoldenAcorns(dt) {
 // ----------------------------------------------------------------------------
 const gltfPropTemplateCache = new Map(); // cacheKey -> Promise<{ template, size } | null>
 
-function loadNormalizedGltfTemplate(filename, targetSize = 1.0, scaleMode = 'height', groundAligned = true, autoHorizontalCar = false) {
-  const cacheKey = `${filename}|${targetSize}|${scaleMode}|${groundAligned}|${autoHorizontalCar}`;
+function loadNormalizedGltfTemplate(filename, targetSize = 1.0, scaleMode = 'height', groundAligned = true, autoHorizontalCar = false, autoThinZ = false) {
+  const cacheKey = `${filename}|${targetSize}|${scaleMode}|${groundAligned}|${autoHorizontalCar}|${autoThinZ}`;
   if (!gltfPropTemplateCache.has(cacheKey)) {
     const promise = new Promise((resolve) => {
       envGltfLoader.load(
@@ -4098,6 +4141,15 @@ function loadNormalizedGltfTemplate(filename, targetSize = 1.0, scaleMode = 'hei
               orient.updateMatrixWorld(true);
             }
           }
+          if (autoThinZ) {
+            const tBox = new THREE.Box3().setFromObject(orient);
+            const tSize = new THREE.Vector3();
+            tBox.getSize(tSize);
+            if (tSize.z > tSize.x * 1.15) {
+              orient.rotation.y += Math.PI / 2;
+              orient.updateMatrixWorld(true);
+            }
+          }
 
           const orientedBox = new THREE.Box3().setFromObject(orient);
           const orientedSize = new THREE.Vector3();
@@ -4121,10 +4173,11 @@ function loadNormalizedGltfTemplate(filename, targetSize = 1.0, scaleMode = 'hei
           orient.position.y -= groundAligned ? scaledBox.min.y : center.y;
 
           const isBush = /bush/i.test(filename);
+          const isSmallClutter = /cardboard_box|trashbag|wheel_rim|old_tyre|cement_bag/i.test(filename);
           wrapper.traverse((obj) => {
             if (!obj.isMesh) return;
-            obj.castShadow = isBush ? !isMobile : true;
-            obj.receiveShadow = !isBush;
+            obj.castShadow = isBush ? false : (isSmallClutter && isMobile ? false : true);
+            obj.receiveShadow = !isBush && !(isSmallClutter && isMobile);
             const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
             const fixedMats = mats.map((origM) => {
               if (!origM) return origM;
@@ -4204,9 +4257,9 @@ function spawnStaticWorldModels() {
     const grp = new THREE.Group();
     grp.name = 'static_boulders';
     for (const sp of BOULDER_SPOTS) {
-      const gy = getTerrainHeight(sp.x, sp.z);
+      const gy = getMinTerrainHeightInRadius(sp.x, sp.z, sp.size * 0.45);
       const clone = tpl.template.clone(true);
-      clone.position.set(sp.x, gy - 0.18, sp.z);
+      clone.position.set(sp.x, gy - 0.22, sp.z);
       clone.rotation.y = sp.yaw;
       clone.scale.setScalar(sp.size);
       grp.add(clone);
@@ -4217,7 +4270,7 @@ function spawnStaticWorldModels() {
       const body = new CANNON.Body({
         mass: 0,
         material: matWorld,
-        position: new CANNON.Vec3(sp.x, gy + hy - 0.12, sp.z),
+        position: new CANNON.Vec3(sp.x, gy + hy - 0.18, sp.z),
       });
       body.quaternion.setFromEuler(0, sp.yaw, 0);
       body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
@@ -4242,7 +4295,7 @@ function spawnStaticWorldModels() {
     grp.name = 'static_rooibos_bushes';
     BUSH_SPOTS.forEach(([bx, bz, bh], idx) => {
       const clone = tpl.template.clone(true);
-      clone.position.set(bx, getTerrainHeight(bx, bz) - 0.08, bz);
+      clone.position.set(bx, getMinTerrainHeightInRadius(bx, bz, 0.55) - 0.12, bz);
       clone.rotation.y = (idx * 1.618) % (Math.PI * 2);
       const wScale = bh * (0.92 + (idx % 3) * 0.08);
       clone.scale.set(wScale, bh, wScale);
@@ -4267,9 +4320,9 @@ function spawnStaticWorldModels() {
     const grp = new THREE.Group();
     grp.name = 'static_covered_cars';
     for (const sp of COVERED_CAR_SPOTS) {
-      const gy = getTerrainHeight(sp.x, sp.z);
+      const gy = getMinTerrainHeightInRadius(sp.x, sp.z, 1.4);
       const clone = tpl.template.clone(true);
-      clone.position.set(sp.x, gy, sp.z);
+      clone.position.set(sp.x, gy - 0.03, sp.z);
       clone.rotation.y = sp.yaw;
       grp.add(clone);
 
@@ -4279,7 +4332,7 @@ function spawnStaticWorldModels() {
       const body = new CANNON.Body({
         mass: 0,
         material: matWorld,
-        position: new CANNON.Vec3(sp.x, gy + hy, sp.z),
+        position: new CANNON.Vec3(sp.x, gy + hy - 0.03, sp.z),
       });
       body.quaternion.setFromEuler(0, sp.yaw, 0);
       body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
@@ -4288,8 +4341,8 @@ function spawnStaticWorldModels() {
     scene.add(grp);
   });
 
-  // 4. Отдельные роллеты на стойке у стройплощадки (rollershutter_window_03_1k.gltf)
-  loadNormalizedGltfTemplate('rollershutter_window_03_1k.gltf', 2.4, 'maxHoriz', true).then((tpl) => {
+  // 4. Отдельные роллеты у стройплощадки (rollershutter_window_03_1k.gltf) — строго на земле
+  loadNormalizedGltfTemplate('rollershutter_window_03_1k.gltf', 2.4, 'maxHoriz', true, false, true).then((tpl) => {
     if (!tpl) return;
     const spots = [
       { x: 158.0, z: -18.5, yaw: -1.57 },
@@ -4297,7 +4350,7 @@ function spawnStaticWorldModels() {
     ];
     for (const sp of spots) {
       const clone = tpl.template.clone(true);
-      clone.position.set(sp.x, getTerrainHeight(sp.x, sp.z), sp.z);
+      clone.position.set(sp.x, getTerrainHeight(sp.x, sp.z) - 0.02, sp.z);
       clone.rotation.y = sp.yaw;
       scene.add(clone);
     }
@@ -4480,7 +4533,7 @@ function clearAndSpawnProps() {
       body.addShape(new CANNON.Box(new CANNON.Vec3(0.68, 0.65, 0.65)));
     }
 
-    mesh.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    mesh.traverse((o) => { if (o.isMesh) { o.castShadow = !isMobile; o.receiveShadow = true; } });
     body.position.set(x, getTerrainHeight(x, z) + y, z);
     body.sleepSpeedLimit = 0.25;
     body.sleepTimeLimit = 1.0;
@@ -4491,6 +4544,7 @@ function clearAndSpawnProps() {
       points: 120,
       explosive: false,
       burstColor: 0xd49b50,
+      halfY: kind === 'crate' ? 0.62 : 0.65,
       mesh,
       body,
       hitCooldown: 0,
@@ -4514,12 +4568,13 @@ function clearAndSpawnProps() {
       const hy = Math.max(0.16, tpl.size.y * 0.5);
       const hz = Math.max(0.18, tpl.size.z * 0.5);
 
+      const groundY = getTerrainHeight(x, z);
       const body = new CANNON.Body({
         mass: spec.mass,
         material: matProp,
         linearDamping: 0.12,
         angularDamping: 0.16,
-        position: new CANNON.Vec3(x, getTerrainHeight(x, z) + hy + 0.05 + yExtra, z),
+        position: new CANNON.Vec3(x, groundY + hy + yExtra, z),
       });
       body.quaternion.setFromEuler(0, yaw, 0);
       body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
@@ -4536,6 +4591,7 @@ function clearAndSpawnProps() {
         points: spec.points,
         explosive: spec.explosive,
         burstColor: spec.burstColor,
+        halfY: hy,
         mesh,
         body,
         hitCooldown: 0,
@@ -4551,43 +4607,38 @@ function clearAndSpawnProps() {
   // Центр: пирамиды деревянных ящиков
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 3 - row; col++) {
-      spawnProp('crate', 7.5, 0.65 + row * 1.26, -19.8 + col * 1.28 + row * 0.64);
+      spawnProp('crate', 7.5, 0.62 + row * 1.25, -19.8 + col * 1.28 + row * 0.64);
     }
   }
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 3 - row; col++) {
-      spawnProp('crate', 155.0, 0.65 + row * 1.26, 11.8 + col * 1.28 + row * 0.64);
+      spawnProp('crate', 155.0, 0.62 + row * 1.25, 11.8 + col * 1.28 + row * 0.64);
     }
   }
 
   // Ферма (Север): тюки сена у амбара
   const hays = [
-    [-6, 0.7, -148], [-4.4, 0.7, -148], [-5.2, 2.0, -148],
-    [6, 0.7, -144], [7.6, 0.7, -144],
+    [-6, 0.65, -148], [-4.4, 0.65, -148], [-5.2, 1.95, -148],
+    [6, 0.65, -144], [7.6, 0.65, -144],
   ];
   for (const [hx, hy, hz] of hays) spawnProp('hay', hx, hy, hz);
 
   // ВЗРЫВООПАСНЫЕ БОЧКИ (Barrel_01_1k.gltf) И ГАЗОВЫЕ БАЛЛОНЫ (propane_tank_1k.gltf)
   const explosiveSpawns = [
-    // Прямо у центральной площади (легко проверить сразу после старта!)
+    // Центральная площадь
     ['explosive_barrel', -8.4,  6.2, 0.2],
     ['explosive_barrel', -7.2,  6.2, 1.1],
     ['propane_tank',     -7.8,  7.4, 0.5],
     ['propane_tank',      5.4,  7.6, 1.8],
     ['explosive_barrel',  6.6,  7.6, 0.4],
-    ['propane_tank',     16.5, -18.5, 2.1],
-    ['explosive_barrel', -21.5, 19.0, 0.9],
     // Большая ферма (Север)
     ['propane_tank',     -8.5,-144.0, 0.6],
     ['explosive_barrel', -9.8,-144.0, 1.5],
-    ['propane_tank',      9.5,-148.0, 2.4],
     // Стройплощадка (Восток)
     ['explosive_barrel', 132.0, -6.0, 0.3],
-    ['explosive_barrel', 133.4, -6.0, 1.2],
-    ['propane_tank',     132.7, -4.7, 2.0],
+    ['propane_tank',     133.2, -5.0, 2.0],
     ['explosive_barrel', 152.2, 13.4, 0.8],
     ['propane_tank',     152.2, 14.8, 1.9],
-    ['propane_tank',     142.0, 22.0, 0.4],
     // Пляж (Юг) и Скейт-парк (Запад)
     ['propane_tank',     -22.0, 121.0, 1.2],
     ['explosive_barrel',-128.0,  14.5, 0.7],
@@ -4596,11 +4647,10 @@ function clearAndSpawnProps() {
     spawnGltfDynamicProp(typeKey, x, z, yaw);
   }
 
-  // МЕЛКИЕ ДИНАМИЧЕСКИЕ ПРЕДМЕТЫ У ДОМОВ (коробки, мешки, цемент, урны, покрышки, диски, стеллажи, Barrel_03)
+  // МЕЛКИЕ ДИНАМИЧЕСКИЕ ПРЕДМЕТЫ У ДОМОВ (оптимизировано для 60 FPS, без дубликатов)
   const housePropSpawns = [
-    // Центральная площадь и ближайшие дома (сразу перед глазами игрока)
+    // Центральная площадь и ближайшие дома
     ['cardboard_box',  4.6,  11.0, 0.3],
-    ['cardboard_box',  5.5,  11.6, 1.1],
     ['trash_can',     -6.2,  11.8, 0.0],
     ['trashbag',      -5.3,  12.1, 0.7],
     ['old_tyre',       8.2,   2.2, 0.5],
@@ -4610,55 +4660,37 @@ function clearAndSpawnProps() {
     ['metal_rack',     19.5, -18.5, -0.35],
     ['cardboard_box',  18.8, -17.2, 0.6],
     ['trash_can',      21.2, -16.5, 0.2],
-    ['trashbag',       22.0, -16.2, 1.5],
     ['barrel_normal', -22.0,  17.5, 0.4],
     ['old_tyre',      -20.8,  18.0, 1.2],
-    ['wheel_rim',     -19.9,  17.6, 0.3],
     ['metal_rack',     22.0,  19.0, 2.7],
     ['cement_bag',     20.8,  19.6, 0.5],
-    ['cardboard_box',  20.0,  18.8, 1.3],
-    ['trash_can',     -39.0, -10.0, 1.5],
-    ['trashbag',      -38.4,  -9.3, 2.2],
-    ['barrel_normal',  39.0,  12.0, 0.8],
-    ['old_tyre',       38.2,  13.2, 0.4],
-    ['wheel_rim',      38.5, -19.5, 1.1],
-    ['cement_bag',     37.6, -20.2, 0.2],
 
     // Большая ферма (Север)
     ['barrel_normal', -12.0,-141.0, 0.4],
     ['cement_bag',    -10.8,-140.5, 1.1],
     ['old_tyre',      -26.0,-134.0, 0.8],
-    ['wheel_rim',     -24.8,-133.5, 2.1],
     ['metal_rack',    -25.5,-142.0, 0.6],
-    ['cardboard_box', -24.2,-141.5, 0.2],
     ['trash_can',      11.0,-142.0, 0.0],
-    ['trashbag',       11.9,-141.8, 1.7],
 
     // Стройплощадка (Восток)
     ['cement_bag',    139.0, -19.5, 0.3],
-    ['cement_bag',    140.2, -19.2, 1.2],
     ['metal_rack',    156.5, -22.0, -1.5],
     ['barrel_normal', 155.0, -20.5, 0.6],
-    ['old_tyre',      129.0,  -4.0, 0.9],
     ['wheel_rim',     130.0,  -3.6, 1.8],
     ['cardboard_box', 156.0, -24.5, 0.5],
-    ['trash_can',     157.0, -26.0, 0.0],
 
     // Озеро и пляж (Юг)
     ['trash_can',     -23.0, 123.0, 0.6],
     ['trashbag',      -22.2, 123.6, 1.4],
     ['cardboard_box',  23.5, 124.0, 0.8],
     ['barrel_normal',  24.5, 125.0, 0.2],
-    ['old_tyre',      -18.0, 129.0, 1.0],
+    ['old_tyre',      -19.5, 126.5, 1.0],
 
     // Лес и скейт-парк (Запад)
     ['metal_rack',   -155.0, -22.0, 1.2],
     ['barrel_normal',-154.0,  22.0, 0.5],
-    ['old_tyre',     -114.0, -26.0, 0.9],
     ['wheel_rim',    -113.0, -25.4, 2.0],
     ['trash_can',    -115.0, -27.5, 0.3],
-    ['trashbag',     -114.2, -28.0, 1.1],
-    ['cardboard_box',-153.5,  23.5, 0.7],
     ['cement_bag',   -153.0, -20.5, 1.6],
   ];
   for (const [typeKey, x, z, yaw] of housePropSpawns) {
@@ -5023,7 +5055,7 @@ function clearAndSpawnVehicles() {
         material: matVehicle,
         linearDamping: 0.26,
         angularDamping: 0.34,
-        position: new CANNON.Vec3(spec.x, getTerrainHeight(spec.x, spec.z) + hy + 0.05, spec.z),
+        position: new CANNON.Vec3(spec.x, getTerrainHeight(spec.x, spec.z) + hy, spec.z),
       });
       body.quaternion.setFromEuler(0, spec.yaw, 0);
       body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
@@ -5795,38 +5827,31 @@ function updateWorldMechanics(dt) {
     }
   }
 
-  // Плавная анимация волн и бегущей ряби на воде озера
-  if (lakeMesh) {
-    const wNorm = lakeMesh.userData && lakeMesh.userData.waterNormalTex;
-    if (wNorm) {
-      wNorm.offset.x = (elapsedTime * 0.032) % 1;
-      wNorm.offset.y = (elapsedTime * 0.022) % 1;
-    }
-    const posAttr = lakeMesh.geometry && lakeMesh.geometry.attributes && lakeMesh.geometry.attributes.position;
-    if (posAttr) {
-      const maxR = (lakeMesh.userData && lakeMesh.userData.radius) || 32;
-      const tW = elapsedTime * 1.9;
-      for (let i = 0; i < posAttr.count; i++) {
-        const vx = posAttr.getX(i);
-        const vz = posAttr.getZ(i);
-        const edgeFade = Math.max(0, 1 - Math.hypot(vx, vz) / maxR);
-        const wave = (Math.sin(vx * 0.24 + tW) + Math.cos(vz * 0.22 - tW * 0.85)) * 0.065 * edgeFade;
-        posAttr.setY(i, wave);
-      }
-      posAttr.needsUpdate = true;
-    }
+  // Лёгкая анимация бегущей ряби (смещение текстуры нормалей на воде — 0 нагрузки на CPU!)
+  if (lakeMesh && lakeMesh.userData && lakeMesh.userData.waterNormalTex) {
+    const wNorm = lakeMesh.userData.waterNormalTex;
+    wNorm.offset.x = (elapsedTime * 0.030) % 1;
+    wNorm.offset.y = (elapsedTime * 0.020) % 1;
   }
 
-  // Плеск в озере на Юге
+  // Реалистичные брызги при падении и плавании в озере (мелкие капли дугой падают обратно в озеро)
   if (waterSplashCooldown > 0) waterSplashCooldown -= dt;
   const p = inTractor ? tractor.body.position : playerBody.position;
-  if (Math.hypot(p.x, p.z - 156) < 31 && p.y < 0.75) {
-    if (waterSplashCooldown <= 0 && (inTractor ? tractor.body.velocity.length() : playerBody.velocity.length()) > 3.5) {
-      waterSplashCooldown = 0.55;
-      sfx.splash();
-      spawnBurst(p, 0x8ce8ff, 8, 6, 1.0);
-    }
+  const pVel = inTractor ? tractor.body.velocity : playerBody.velocity;
+  const inLakeNow = Math.hypot(p.x, p.z - 156) < 31.2 && p.y < 0.85;
+  if (inLakeNow && !wasInLakeWater) {
+    // Плюх при падении/прыжке в озеро
+    const fallBoost = Math.min(1.6, Math.max(0.85, Math.abs(pVel.y) * 0.14 + 0.7));
+    sfx.splash();
+    spawnWaterSplash(p, 20, fallBoost);
+    waterSplashCooldown = 0.35;
+  } else if (inLakeNow && waterSplashCooldown <= 0 && Math.hypot(pVel.x, pVel.z) > 2.4) {
+    // Лёгкие капли при плавании/беге по воде
+    waterSplashCooldown = 0.28;
+    sfx.splash();
+    spawnWaterSplash(p, 10, 0.85);
   }
+  wasInLakeWater = inLakeNow;
 
   // Батуты (поддержка yBase для батутов на вылетах полутрубы!)
   for (const tr of trampolines) {
@@ -6732,6 +6757,7 @@ window.addEventListener('resize', () => {
 
 const clock = new THREE.Clock();
 let poolUpdateTimer = 0;
+let radarUpdateTimer = 0;
 
 function syncGroundedFromContacts() {
   for (let i = 0; i < world.contacts.length; i++) {
@@ -6785,10 +6811,10 @@ function animate() {
       if (p.body.sleepState !== CANNON.Body.SLEEPING) p.body.sleep();
       continue;
     }
-    const pgY = getTerrainHeight(p.body.position.x, p.body.position.z) + 0.20;
-    if (p.body.position.y < pgY) {
+    const pgY = getTerrainHeight(p.body.position.x, p.body.position.z) + (p.halfY || 0.24);
+    if (p.body.position.y < pgY - 0.04) {
       p.body.position.y = pgY;
-      if (p.body.velocity.y < 0) p.body.velocity.y *= -0.25;
+      if (p.body.velocity.y < 0) p.body.velocity.y *= -0.20;
     }
     p.mesh.position.copy(p.body.position);
     p.mesh.quaternion.copy(p.body.quaternion);
@@ -6804,7 +6830,7 @@ function animate() {
       continue;
     }
     const vgY = getTerrainHeight(v.body.position.x, v.body.position.z) + (v.halfY || 0.65);
-    if (v.body.position.y < vgY - 0.15) {
+    if (v.body.position.y < vgY - 0.12) {
       v.body.position.y = vgY;
       if (v.body.velocity.y < 0) v.body.velocity.y = 0;
     }
@@ -6824,6 +6850,20 @@ function animate() {
   for (let i = particles.length - 1; i >= 0; i--) {
     const pt = particles[i];
     pt.life -= dt;
+    if (pt.isWaterDrop) {
+      // Капли воды разлетаются дугой и падают обратно в озеро
+      pt.vy -= 21 * dt;
+      pt.mesh.position.x += pt.vx * dt;
+      pt.mesh.position.y += pt.vy * dt;
+      pt.mesh.position.z += pt.vz * dt;
+      const sc = Math.max(0.01, (pt.life / pt.maxLife) * pt.baseScale);
+      pt.mesh.scale.set(sc * 0.85, sc * 1.15, sc * 0.85);
+      if (pt.life <= 0 || (pt.vy < 0 && pt.mesh.position.y <= 0.15)) {
+        scene.remove(pt.mesh);
+        particles.splice(i, 1);
+      }
+      continue;
+    }
     pt.vy -= 18 * dt;
     pt.mesh.position.x += pt.vx * dt;
     pt.mesh.position.y = Math.max(getTerrainHeight(pt.mesh.position.x, pt.mesh.position.z) + 0.12, pt.mesh.position.y + pt.vy * dt);
@@ -6853,8 +6893,15 @@ function animate() {
     tractorBtn.style.display = 'none';
   }
 
+  if (skyMat && skyMat.uniforms && skyMat.uniforms.uTime) {
+    skyMat.uniforms.uTime.value = elapsedTime;
+  }
   updateCamera(dt);
-  updateRadarAndZone();
+  radarUpdateTimer -= dt;
+  if (radarUpdateTimer <= 0) {
+    radarUpdateTimer = isMobile ? 0.06 : 0.03;
+    updateRadarAndZone();
+  }
   renderer.render(scene, camera);
 }
 
