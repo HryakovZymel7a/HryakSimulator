@@ -881,6 +881,67 @@ function getMinTerrainHeightInRadius(x, z, r = 0.5) {
 // 1. ОТКРЫТЫЙ МИР 500x500: 5 ТЕМАТИЧЕСКИХ БИОМОВ + ПУЛ КОЛЛАЙДЕРОВ ДЕРЕВЬЕВ
 // ----------------------------------------------------------------------------
 const trampolines = [];
+const coveredCarColliders = []; // Точные Box3/OBB коллайдеры машин под тентом (упор в тент + стояние на крыше)
+
+function resolveCoveredCarCollisions(body, radius, allowRoofStand = true) {
+  let roofSupportY = null;
+  if (coveredCarColliders.length === 0) return roofSupportY;
+  const p = body.position;
+  const rHoriz = radius + 0.14;
+
+  for (let i = 0; i < coveredCarColliders.length; i++) {
+    const car = coveredCarColliders[i];
+    const dx = p.x - car.cx;
+    const dz = p.z - car.cz;
+    // Переход в локальные координаты повёрнутой машины (-yaw)
+    const lx = dx * car.cosY - dz * car.sinY;
+    const lz = dx * car.sinY + dz * car.cosY;
+
+    const limX = car.hx + rHoriz;
+    const limZ = car.hz + rHoriz;
+    if (Math.abs(lx) >= limX || Math.abs(lz) >= limZ) continue;
+
+    const footY = p.y - radius;
+    if (p.y + radius <= car.minY || footY > car.maxY + 0.08) continue;
+
+    // Если хряк запрыгнул на крышу тента — твёрдо ставим его на крышу!
+    if (allowRoofStand && footY >= car.maxY - 0.42 && body.velocity.y <= 1.2 &&
+        Math.abs(lx) <= car.hx + radius * 0.65 && Math.abs(lz) <= car.hz + radius * 0.65) {
+      p.y = car.maxY + radius;
+      if (body.velocity.y < 0) body.velocity.y = 0;
+      if (roofSupportY === null || car.maxY > roofSupportY) roofSupportY = car.maxY;
+      continue;
+    }
+
+    // Боковое/фронтальное столкновение — жёстко выталкиваем наружу и гасим скорость вглубь тента
+    const penX = limX - Math.abs(lx);
+    const penZ = limZ - Math.abs(lz);
+    let newLx = lx;
+    let newLz = lz;
+    let nLocX = 0;
+    let nLocZ = 0;
+    if (penX < penZ) {
+      nLocX = lx >= 0 ? 1 : -1;
+      newLx = nLocX * limX;
+    } else {
+      nLocZ = lz >= 0 ? 1 : -1;
+      newLz = nLocZ * limZ;
+    }
+
+    // Возврат в мировые координаты (+yaw)
+    p.x = car.cx + newLx * car.cosY + newLz * car.sinY;
+    p.z = car.cz - newLx * car.sinY + newLz * car.cosY;
+
+    const nWorldX = nLocX * car.cosY + nLocZ * car.sinY;
+    const nWorldZ = -nLocX * car.sinY + nLocZ * car.cosY;
+    const vn = body.velocity.x * nWorldX + body.velocity.z * nWorldZ;
+    if (vn < 0) {
+      body.velocity.x -= nWorldX * vn;
+      body.velocity.z -= nWorldZ * vn;
+    }
+  }
+  return roofSupportY;
+}
 let slideZone = null;
 const noTreeZones = []; // { x, z, r }
 const treePositions = []; // Координаты всех деревьев для пула коллайдеров 30м!
@@ -1958,21 +2019,6 @@ function addContrastingWindowsToHouse(innerRoot, finalSize, houseSeed = 0) {
   }
 
   innerRoot.add(winGroup);
-
-  // Вешаем реалистичные роллеты (rollershutter_window_03_1k.gltf) на фасад каждого второго дома (строго по плоскости стены)
-  if ((houseSeed % 2) === 0) {
-    const shutterY = Math.min(h * 0.34, Math.max(1.55, h * 0.27));
-    const zShutter = probeFlatWall(new THREE.Vector3(wallCx, shutterY, wallMaxZ + 2.5), dFront, nFront, 1.05, 0.75, 'x');
-    if (zShutter !== null) {
-      loadNormalizedGltfTemplate('rollershutter_window_03_1k.gltf', 2.2, 'maxHoriz', false, false, true).then((tpl) => {
-        if (!tpl) return;
-        const sh = tpl.template.clone(true);
-        const halfD = Math.min(0.18, Math.max(0.03, tpl.size.z * 0.5));
-        sh.position.set(wallCx, shutterY, zShutter + halfD);
-        winGroup.add(sh);
-      });
-    }
-  }
 }
 
 function applyPBRToKenneyModel(innerRoot, finalSize, style, tintHex = 0xffffff) {
@@ -3162,15 +3208,19 @@ function buildWorld() {
   createTrampoline(16, -138, 2.7, 24.5);
 
   // ==========================================================================
-  // БИОМ 3: ВОСТОК (140, 0) — СТРОЙКА (Леса, бетон, мега-трамплин!)
+  // БИОМ 3: ВОСТОК (140, 0) — СТРОЙКА (Бетонный каркас, деревянные опоры/балки, мега-трамплин!)
   // ==========================================================================
   noTreeZones.push({ x: 140, z: 0, r: 46 });
-  const siteConcreteMat = loadPBRMaterial('Concrete049_1K-JPG', 10, 10, {
+  // Бетонная площадка-фундамент стройки (Concrete042C_1K-JPG с RepeatWrapping)
+  const siteConcreteMat = loadPBRMaterial('Concrete042C_1K-JPG', 14, 14, {
     fallbackMap: texConcrete,
-    fallbackRoughness: 0.90,
-    roughness: 0.92,
-    useNormal: false,
-    useRoughness: false,
+    fallbackRoughness: 0.85,
+    roughness: 0.84,
+    metalness: 0.04,
+    envMapIntensity: 1.15,
+    useNormal: true,
+    useRoughness: true,
+    normalScale: 0.65,
   });
   const siteGround = new THREE.Mesh(
     new THREE.BoxGeometry(66, 0.08, 66),
@@ -3179,36 +3229,93 @@ function buildWorld() {
   siteGround.position.set(140, 0.02, 0); siteGround.receiveShadow = true;
   scene.add(siteGround);
 
-  // Многоярусные строительные леса с пандусами (148, -14)
+  // Многоэтажный каркас стройплощадки с пандусами (148, -14):
+  // плиты перекрытий и фундамент — бетон Concrete042C_1K-JPG, опоры и балки — доски Planks039_1K-JPG
   (function createScaffolding() {
     const sx = 148, sz = -14;
-    const steelMat = stdMat(0xd9721e, 0.45, 0.55);
-    const plankMat = stdMat(0xc48b4b, 0.85);
+    const slabConcreteMat = loadPBRMaterial('Concrete042C_1K-JPG', 3, 2, {
+      fallbackMap: texConcrete,
+      fallbackRoughness: 0.84,
+      roughness: 0.82,
+      metalness: 0.04,
+      envMapIntensity: 1.15,
+      useNormal: true,
+      useRoughness: true,
+      normalScale: 0.68,
+    });
+    const pillarWoodMat = loadPBRMaterial('Planks039_1K-JPG', 0.6, 4.5, {
+      fallbackMap: texCrate,
+      fallbackRoughness: 0.85,
+      roughness: 0.86,
+      metalness: 0.02,
+      useNormal: true,
+      useRoughness: true,
+      normalScale: 0.72,
+    });
+    const beamWoodMat = loadPBRMaterial('Planks039_1K-JPG', 4.0, 0.5, {
+      fallbackMap: texCrate,
+      fallbackRoughness: 0.85,
+      roughness: 0.86,
+      metalness: 0.02,
+      useNormal: true,
+      useRoughness: true,
+      normalScale: 0.72,
+    });
+
     const sg = new THREE.Group();
     sg.position.set(sx, 0, sz);
 
-    // 2 яруса платформ (высота 4.2м и 8.4м)
+    // Бетонный фундамент под каркасом (Concrete042C_1K-JPG)
+    const foundation = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.36, 7.8), slabConcreteMat);
+    foundation.position.y = 0.18;
+    foundation.castShadow = !isMobile;
+    foundation.receiveShadow = true;
+    sg.add(foundation);
+
+    // 2 яруса бетонных плит перекрытий (высота 4.2м и 8.4м) + деревянные балки обвязки под ними
     for (let tier = 1; tier <= 2; tier++) {
       const y = tier * 4.2;
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(10, 0.35, 7), plankMat);
-      deck.position.y = y; deck.castShadow = true; deck.receiveShadow = true;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(10, 0.38, 7), slabConcreteMat);
+      deck.position.y = y;
+      deck.castShadow = true;
+      deck.receiveShadow = true;
       sg.add(deck);
 
+      // Продольные деревянные балки под плитой перекрытия (Planks039_1K-JPG)
+      for (const bz of [-3.2, 3.2]) {
+        const longBeam = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.28, 0.26), beamWoodMat);
+        longBeam.position.set(0, y - 0.33, bz);
+        longBeam.castShadow = !isMobile;
+        longBeam.receiveShadow = true;
+        sg.add(longBeam);
+      }
+      // Поперечные деревянные балки под плитой перекрытия (Planks039_1K-JPG)
+      for (const bx of [-4.7, 0, 4.7]) {
+        const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 6.4), beamWoodMat);
+        crossBeam.position.set(bx, y - 0.33, 0);
+        crossBeam.castShadow = !isMobile;
+        crossBeam.receiveShadow = true;
+        sg.add(crossBeam);
+      }
+
       const b = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(sx, y, sz) });
-      b.addShape(new CANNON.Box(new CANNON.Vec3(5, 0.18, 3.5)));
+      b.addShape(new CANNON.Box(new CANNON.Vec3(5, 0.19, 3.5)));
       world.addBody(b);
     }
-    // Стойки лесов
+
+    // Вертикальные деревянные опоры каркаса (брус с текстурой Planks039_1K-JPG)
     for (const px of [-4.7, 0, 4.7]) {
       for (const pz of [-3.2, 3.2]) {
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 9.6, 8), steelMat);
-        pole.position.set(px, 4.8, pz); pole.castShadow = true;
+        const pole = new THREE.Mesh(new THREE.BoxGeometry(0.32, 9.6, 0.32), pillarWoodMat);
+        pole.position.set(px, 4.8, pz);
+        pole.castShadow = true;
+        pole.receiveShadow = true;
         sg.add(pole);
       }
     }
     scene.add(sg);
 
-    // Заездные трамплины на ярусы лесов
+    // Заездные трамплины на ярусы каркаса
     createRamp(136, -14, -Math.PI / 2, 4.6, 11.5, 0.37, 0);
     createRamp(156, -14,  Math.PI / 2, 4.4, 11.5, 0.37, 4.2);
   })();
@@ -3276,7 +3383,7 @@ function buildWorld() {
   createGlbHouse('building-k.glb', 164, -24, -1.57, 11.0, wallPlasterCream, roofBrown, 9.5, 5.0, 8.0);
 
   // Бетонные трубы и плиты на стройке
-  const pipeMat = stdMat(0x88909c, 0.85);
+  const pipeMat = loadPBRMaterial('Concrete042C_1K-JPG', 2, 2, { fallbackMap: texConcrete, fallbackRoughness: 0.85, roughness: 0.84, useNormal: true, useRoughness: true, normalScale: 0.62 });
   for (let i = 0; i < 3; i++) {
     const px = 128 + i * 3.4, pz = -22;
     const pipe = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 4.2, 14, 1, true), pipeMat);
@@ -4304,7 +4411,7 @@ function spawnStaticWorldModels() {
     scene.add(grp);
   });
 
-  // 3. Тяжёлые статичные машины под тентом (covered_car_1k.gltf) на обочинах и полянах у домов
+  // 3. Тяжёлые статичные машины под тентом (covered_car_1k.gltf) с точным твёрдым коллайдером (Box3)
   const COVERED_CAR_SPOTS = [
     { x:  34.5, z: -15.5, yaw:  0.20 }, // Центральная деревня — у дома на северо-востоке
     { x: -35.5, z:  16.5, yaw: -0.45 }, // Центральная деревня — у дома на юго-западе
@@ -4319,41 +4426,62 @@ function spawnStaticWorldModels() {
     if (!tpl) return;
     const grp = new THREE.Group();
     grp.name = 'static_covered_cars';
+    const localSize = new THREE.Vector3();
+    const localCenter = new THREE.Vector3();
+
     for (const sp of COVERED_CAR_SPOTS) {
       const gy = getMinTerrainHeightInRadius(sp.x, sp.z, 1.4);
       const clone = tpl.template.clone(true);
-      clone.position.set(sp.x, gy - 0.03, sp.z);
+
+      // Считаем точный неповёрнутый Box3 прямо по клону модели, чтобы коллайдер на 100% совпадал с чёрным тентом
+      clone.position.set(0, 0, 0);
+      clone.rotation.set(0, 0, 0);
+      clone.updateMatrixWorld(true);
+      const carBox = new THREE.Box3().setFromObject(clone);
+      carBox.getSize(localSize);
+      carBox.getCenter(localCenter);
+
+      const baseY = gy - carBox.min.y - 0.02;
+      clone.position.set(sp.x, baseY, sp.z);
       clone.rotation.y = sp.yaw;
       grp.add(clone);
 
-      const hx = Math.max(0.75, tpl.size.x * 0.48);
-      const hy = Math.max(0.65, tpl.size.y * 0.50);
-      const hz = Math.max(1.20, tpl.size.z * 0.48);
+      const cosY = Math.cos(sp.yaw);
+      const sinY = Math.sin(sp.yaw);
+      const cx = sp.x + localCenter.x * cosY + localCenter.z * sinY;
+      const cz = sp.z - localCenter.x * sinY + localCenter.z * cosY;
+      const hx = Math.max(0.95, localSize.x * 0.50);
+      const hy = Math.max(0.72, localSize.y * 0.50);
+      const hz = Math.max(1.80, localSize.z * 0.50);
+      const cy = baseY + localCenter.y;
+
+      // 1) Твёрдый статический CANNON.Box-коллайдер для физики (трактор, пропсы, рэгдолл, взрывы)
       const body = new CANNON.Body({
         mass: 0,
+        type: CANNON.Body.STATIC,
         material: matWorld,
-        position: new CANNON.Vec3(sp.x, gy + hy - 0.03, sp.z),
+        position: new CANNON.Vec3(cx, cy, cz),
       });
       body.quaternion.setFromEuler(0, sp.yaw, 0);
       body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
+      body.collisionResponse = true;
+      body.updateBoundingRadius();
+      body.updateAABB();
       world.addBody(body);
+
+      // 2) Точный OBB-коллайдер из Box3 для гарантированного упора хряка в тент и запрыгивания на крышу
+      coveredCarColliders.push({
+        cx,
+        cz,
+        minY: cy - hy,
+        maxY: cy + hy,
+        hx,
+        hz,
+        cosY,
+        sinY,
+      });
     }
     scene.add(grp);
-  });
-
-  // 4. Отдельные роллеты у стройплощадки (rollershutter_window_03_1k.gltf) — строго на земле
-  loadNormalizedGltfTemplate('rollershutter_window_03_1k.gltf', 2.4, 'maxHoriz', true, false, true).then((tpl) => {
-    if (!tpl) return;
-    const spots = [
-      { x: 158.0, z: -18.5, yaw: -1.57 },
-      { x: -10.5, z:-145.5, yaw:  0.22 },
-    ];
-    for (const sp of spots) {
-      const clone = tpl.template.clone(true);
-      clone.position.set(sp.x, getTerrainHeight(sp.x, sp.z) - 0.02, sp.z);
-      clone.rotation.y = sp.yaw;
-      scene.add(clone);
-    }
   });
 }
 
@@ -6401,7 +6529,9 @@ function updatePlayer(dt, input) {
   const { mx, mz } = input;
   const moving = Math.hypot(mx, mz) > 0.08;
   const p = playerBody.position;
-  const groundY = getTerrainHeight(p.x, p.z);
+  const carRoofY = resolveCoveredCarCollisions(playerBody, PLAYER_SPHERE_R, !isRagdoll);
+  if (carRoofY !== null) playerLastGrounded = elapsedTime;
+  const groundY = carRoofY !== null ? carRoofY : getTerrainHeight(p.x, p.z);
   const minPlayerY = groundY + PLAYER_SPHERE_R;
   if (p.y < minPlayerY - 0.02) {
     p.y = minPlayerY;
@@ -6800,6 +6930,15 @@ function animate() {
   updateCombo(dt);
 
   world.step(1 / 60, dt, 3);
+  if (!inTractor) {
+    const postCarRoofY = resolveCoveredCarCollisions(playerBody, PLAYER_SPHERE_R, !isRagdoll);
+    if (postCarRoofY !== null) playerLastGrounded = elapsedTime;
+    if (isRagdoll) {
+      playerPig.position.copy(playerBody.position);
+    } else {
+      playerPig.position.set(playerBody.position.x, playerBody.position.y + PLAYER_VISUAL_Y_OFFSET, playerBody.position.z);
+    }
+  }
   syncGroundedFromContacts();
 
   // Динамические пропсы: авто-сон дальше 75м для экономии CPU на телефонах
