@@ -618,24 +618,26 @@ function stdMat(color, roughness = 0.78, metalness = 0.04) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
 }
 
-// Конвертирует любой материал модели окружения в лёгкий MeshLambertMaterial на мобильных устройствах
-// (сохраняет map с SRGBColorSpace, color, emissive, alphaTest, side и отключает normal/roughness/metalness/ao карты)
-function convertToMobileLambert(srcMat) {
-  if (!isMobile || !srcMat) return srcMat;
-  if (srcMat.isMeshLambertMaterial || srcMat.isMeshBasicMaterial || srcMat.isShaderMaterial) {
+// Конвертирует любой материал .gltf модели в лёгкий MeshLambertMaterial:
+// отключает aoMap, normalMap, roughnessMap и metalnessMap, задаёт map.colorSpace = THREE.SRGBColorSpace
+// и сохраняет emissive / emissiveMap (для светящихся фонарей и прожекторов)
+function convertToLightweightLambert(srcMat, { tintHex = null } = {}) {
+  if (!srcMat) return srcMat;
+  if (srcMat.isMeshBasicMaterial || srcMat.isShaderMaterial) {
     if (srcMat.map) setSRGBTex(srcMat.map);
-    srcMat.normalMap = null;
-    srcMat.roughnessMap = null;
-    srcMat.metalnessMap = null;
-    srcMat.aoMap = null;
     return srcMat;
   }
   if (srcMat.map) setSRGBTex(srcMat.map);
+  if (srcMat.emissiveMap) setSRGBTex(srcMat.emissiveMap);
+  const col = srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff);
+  if (tintHex !== null) col.setHex(tintHex);
+
   const opts = {
     name: srcMat.name || '',
-    color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
+    color: col,
     map: srcMat.map || null,
     emissive: srcMat.emissive ? srcMat.emissive.clone() : new THREE.Color(0x000000),
+    emissiveMap: srcMat.emissiveMap || null,
     emissiveIntensity: srcMat.emissiveIntensity !== undefined ? srcMat.emissiveIntensity : 1.0,
     alphaMap: srcMat.alphaMap || null,
     alphaTest: srcMat.alphaTest || 0,
@@ -649,8 +651,17 @@ function convertToMobileLambert(srcMat) {
     polygonOffsetUnits: srcMat.polygonOffsetUnits || 0,
   };
   const lambert = new THREE.MeshLambertMaterial(opts);
+  lambert.aoMap = null;
+  lambert.normalMap = null;
+  lambert.roughnessMap = null;
+  lambert.metalnessMap = null;
   lambert.needsUpdate = true;
   return lambert;
+}
+
+function convertToMobileLambert(srcMat) {
+  if (!isMobile || !srcMat) return srcMat;
+  return convertToLightweightLambert(srcMat);
 }
 
 function makeLightMat(opts) {
@@ -1506,9 +1517,6 @@ function loadPBRMaterial(prefix, repeatX, repeatY, options = {}) {
 function loadDiffuseMaterial(filename, repeatX = 1, repeatY = 1, options = {}) {
   const {
     fallbackMap = null,
-    roughness = 0.80,
-    metalness = 0.02,
-    envMapIntensity = 1.0,
     polygonOffset = false,
     polygonOffsetFactor = 0,
     polygonOffsetUnits = 0,
@@ -1516,35 +1524,26 @@ function loadDiffuseMaterial(filename, repeatX = 1, repeatY = 1, options = {}) {
     side = THREE.FrontSide,
   } = options;
 
-  const key = `diff|${filename}|${repeatX}x${repeatY}|${roughness}|${metalness}|${envMapIntensity}|${polygonOffset}:${polygonOffsetFactor}:${polygonOffsetUnits}|${color}|${side}`;
+  const key = `diff_lambert|${filename}|${repeatX}x${repeatY}|${polygonOffset}:${polygonOffsetFactor}:${polygonOffsetUnits}|${color}|${side}`;
   if (pbrMaterialCache.has(key)) return pbrMaterialCache.get(key);
 
-  const mat = isMobile
-    ? new THREE.MeshLambertMaterial({
-        color,
-        map: fallbackMap || null,
-        polygonOffset,
-        polygonOffsetFactor,
-        polygonOffsetUnits,
-        side,
-      })
-    : new THREE.MeshStandardMaterial({
-        color,
-        map: fallbackMap || null,
-        roughness,
-        metalness,
-        envMapIntensity,
-        polygonOffset,
-        polygonOffsetFactor,
-        polygonOffsetUnits,
-        side,
-      });
+  const mat = new THREE.MeshLambertMaterial({
+    color,
+    map: fallbackMap || null,
+    polygonOffset,
+    polygonOffsetFactor,
+    polygonOffsetUnits,
+    side,
+  });
   pbrMaterialCache.set(key, mat);
 
   loadCachedRawTexture(`${TEXTURE_DIR}${filename}`).then((rawColor) => {
     if (!rawColor) return;
     const cTex = configurePBRTexture(rawColor, repeatX, repeatY, true);
     if (cTex) {
+      cTex.colorSpace = THREE.SRGBColorSpace;
+      cTex.wrapS = THREE.RepeatWrapping;
+      cTex.wrapT = THREE.RepeatWrapping;
       mat.map = cTex;
       mat.needsUpdate = true;
     }
@@ -1574,33 +1573,59 @@ function getWorldPBRMaterials() {
       useRoughness: true,
       normalScale: 0.72,
     }),
-    // Светлая штукатурка стен домов в деревне (./textures/plastered_wall_02_diff_1k.jpg, DoubleSide)
-    plasterLight: loadDiffuseMaterial('plastered_wall_02_diff_1k.jpg', 1.8, 1.8, {
+    // Спокойная приглушённая штукатурка фасадов домов GoatVille (./textures/plastered_wall_02_diff_1k.jpg)
+    plasterLight: loadDiffuseMaterial('plastered_wall_02_diff_1k.jpg', 2.2, 1.5, {
       fallbackMap: texPlaza,
-      roughness: 0.76,
-      metalness: 0.02,
-      envMapIntensity: 1.15,
-      polygonOffset: true,
-      polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1,
-      color: 0xfff4df,
+      color: 0xede3d2,
       side: THREE.DoubleSide,
     }),
-    // Волнистый металл для стен силоса/резервуара (./textures/corrugated_iron_03_diff_1k.jpg, светло-серебристый 0xdce3ea)
+    plasterCream: loadDiffuseMaterial('plastered_wall_02_diff_1k.jpg', 2.2, 1.5, {
+      fallbackMap: texPlaza,
+      color: 0xede3d2,
+      side: THREE.DoubleSide,
+    }),
+    plasterGreyBlue: loadDiffuseMaterial('plastered_wall_02_diff_1k.jpg', 2.2, 1.5, {
+      fallbackMap: texPlaza,
+      color: 0xcad6df,
+      side: THREE.DoubleSide,
+    }),
+    plasterSand: loadDiffuseMaterial('plastered_wall_02_diff_1k.jpg', 2.2, 1.5, {
+      fallbackMap: texPlaza,
+      color: 0xe2d2b8,
+      side: THREE.DoubleSide,
+    }),
+    // Светлый бетон для цоколей домов, крылец, тротуаров, рамп и скейт-парка (./textures/concrete_wall_008_diff_1k.jpg)
+    concretePlinth: loadDiffuseMaterial('concrete_wall_008_diff_1k.jpg', 2.8, 0.7, {
+      fallbackMap: texConcrete,
+      color: 0xdce0e4,
+    }),
+    // Волнистый металл для силосных башен и ангаров (./textures/corrugated_iron_03_diff_1k.jpg, 0xdce3ea)
     siloWall: loadDiffuseMaterial('corrugated_iron_03_diff_1k.jpg', 3.0, 2.2, {
       fallbackMap: texConcrete,
-      roughness: 0.42,
-      metalness: 0.28,
-      envMapIntensity: 1.2,
       color: 0xdce3ea,
       side: THREE.DoubleSide,
     }),
+    // Потёртый волнистый металл для крыш сараев, гаражей и навесов (./textures/worn_corrugated_iron_diff_1k.jpg, 0xb8a898)
+    shedRoofIron: loadDiffuseMaterial('worn_corrugated_iron_diff_1k.jpg', 2.8, 2.2, {
+      fallbackMap: texConcrete,
+      color: 0xb8a898,
+      side: THREE.DoubleSide,
+    }),
+    // Листовой металл для бортов рамп, контейнеров, каркасов и водостоков (./textures/metal_plate_diff_1k.jpg, 0xb8c2cc)
+    metalPlate: loadDiffuseMaterial('metal_plate_diff_1k.jpg', 2.4, 1.6, {
+      fallbackMap: texConcrete,
+      color: 0xb8c2cc,
+      side: THREE.DoubleSide,
+    }),
+    // Глубокое тёмное стекло объёмных окон GoatVille (color: 0x243442)
+    goatWindowGlass: new THREE.MeshLambertMaterial({
+      color: 0x243442,
+      emissive: new THREE.Color(0x0f1a24),
+      emissiveIntensity: 0.35,
+    }),
     // Яркая красная конусная крыша силоса/башни (color: 0xc83e3b)
-    siloRoof: makeLightMat({
+    siloRoof: new THREE.MeshLambertMaterial({
       color: 0xc83e3b,
-      roughness: 0.48,
-      metalness: 0.12,
-      envMapIntensity: 1.1,
       side: THREE.DoubleSide,
     }),
     // Светлое тёплое дерево для стен домов (Planks039, DoubleSide)
@@ -1775,12 +1800,9 @@ function getWorldPBRMaterials() {
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     }),
-    metalContainer(tintHex = 0xffffff) {
-      return loadDiffuseMaterial('corrugated_iron_03_diff_1k.jpg', 2.4, 1.8, {
+    metalContainer(tintHex = 0xb8c2cc) {
+      return loadDiffuseMaterial('metal_plate_diff_1k.jpg', 2.4, 1.8, {
         fallbackMap: texConcrete,
-        roughness: 0.48,
-        metalness: 0.22,
-        envMapIntensity: 1.1,
         color: tintHex,
         side: THREE.DoubleSide,
       });
@@ -2646,58 +2668,47 @@ function applyPBRToKenneyModel(innerRoot, finalSize, style, tintHex = 0xffffff) 
 // ----------------------------------------------------------------------------
 const gltfPlantCache = new Map(); // filename -> Promise<Array<Array<{ geometry, material }>> | null>
 
-function prepareFoliageMaterial(srcMat) {
+function prepareFoliageMaterial(srcMat, { tintHex = null, isOpaqueSolid = false } = {}) {
   if (!srcMat) {
-    return makeLightMat({ color: 0x5da844, roughness: 0.85, side: THREE.DoubleSide });
+    return new THREE.MeshLambertMaterial({ color: tintHex || 0x567530, side: isOpaqueSolid ? THREE.FrontSide : THREE.DoubleSide });
   }
-  if (isMobile) {
-    if (srcMat.map) {
-      setSRGBTex(srcMat.map);
-      srcMat.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
-    }
-    const col = srcMat.color ? srcMat.color.clone() : new THREE.Color(0x63ad44);
+  if (srcMat.map) {
+    setSRGBTex(srcMat.map);
+    srcMat.map.anisotropy = Math.min(isMobile ? 4 : 8, renderer.capabilities.getMaxAnisotropy() || 1);
+  }
+  if (srcMat.emissiveMap) setSRGBTex(srcMat.emissiveMap);
+
+  const col = srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff);
+  if (tintHex !== null) {
+    col.setHex(tintHex);
+  } else if (!isOpaqueSolid) {
     const lum = 0.299 * col.r + 0.587 * col.g + 0.114 * col.b;
     if (lum < 0.25) col.setHex(0x63ad44);
-    const lam = new THREE.MeshLambertMaterial({
-      color: col,
-      map: srcMat.map || null,
-      emissive: srcMat.emissive ? srcMat.emissive.clone() : new THREE.Color(0x000000),
-      emissiveIntensity: srcMat.emissiveIntensity !== undefined ? srcMat.emissiveIntensity : 1.0,
-      alphaMap: srcMat.alphaMap || null,
-      alphaTest: 0.5,
-      side: THREE.DoubleSide,
-      transparent: false,
-      depthWrite: true,
-      vertexColors: false,
-    });
-    lam.needsUpdate = true;
-    return lam;
   }
-  const mat = srcMat.clone();
-  if (mat.map) {
-    setSRGBTex(mat.map);
-    mat.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
-  }
-  mat.alphaTest = 0.5;
-  mat.side = THREE.DoubleSide;
-  mat.transparent = false;
-  mat.depthWrite = true;
-  mat.normalMap = null;
-  mat.roughnessMap = null;
-  mat.aoMap = null;
-  mat.metalnessMap = null;
-  mat.vertexColors = false;
-  if (mat.color) {
-    const lum = 0.299 * mat.color.r + 0.587 * mat.color.g + 0.114 * mat.color.b;
-    if (lum < 0.25) mat.color.setHex(0x63ad44);
-  }
-  if ('roughness' in mat) mat.roughness = 0.86;
-  if ('metalness' in mat) mat.metalness = 0.0;
-  mat.needsUpdate = true;
-  return mat;
+
+  const lam = new THREE.MeshLambertMaterial({
+    color: col,
+    map: srcMat.map || null,
+    emissive: srcMat.emissive ? srcMat.emissive.clone() : new THREE.Color(0x000000),
+    emissiveMap: srcMat.emissiveMap || null,
+    emissiveIntensity: srcMat.emissiveIntensity !== undefined ? srcMat.emissiveIntensity : 1.0,
+    alphaMap: srcMat.alphaMap || null,
+    alphaTest: isOpaqueSolid ? (srcMat.alphaTest || 0) : 0.5,
+    side: isOpaqueSolid ? (srcMat.side !== undefined ? srcMat.side : THREE.FrontSide) : THREE.DoubleSide,
+    transparent: isOpaqueSolid ? Boolean(srcMat.transparent) : false,
+    opacity: srcMat.opacity !== undefined ? srcMat.opacity : 1.0,
+    depthWrite: isOpaqueSolid ? (srcMat.depthWrite !== undefined ? srcMat.depthWrite : true) : true,
+    vertexColors: false,
+  });
+  lam.aoMap = null;
+  lam.normalMap = null;
+  lam.roughnessMap = null;
+  lam.metalnessMap = null;
+  lam.needsUpdate = true;
+  return lam;
 }
 
-function bakeNodeToNormalizedParts(node, scaleMode = 'height') {
+function bakeNodeToNormalizedParts(node, scaleMode = 'height', matOpts = {}) {
   node.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(node);
   if (box.isEmpty()) return [];
@@ -2726,20 +2737,20 @@ function bakeNodeToNormalizedParts(node, scaleMode = 'height') {
     geo.computeBoundingSphere();
 
     const mat = Array.isArray(child.material)
-      ? child.material.map(prepareFoliageMaterial)
-      : prepareFoliageMaterial(child.material);
+      ? child.material.map((m) => prepareFoliageMaterial(m, matOpts))
+      : prepareFoliageMaterial(child.material, matOpts);
 
-    parts.push({ geometry: geo, material: mat });
+    parts.push({ geometry: geo, material: mat, aspect: { x: size.x * normScale, y: size.y * normScale, z: size.z * normScale } });
   });
   return parts;
 }
 
 /**
- * Загружает .gltf растение 1 раз и автоматически разделяет его на варианты,
- * если в файле несколько отдельных кустов/пучков, либо сохраняет как единое составное растение.
+ * Загружает .gltf ассет 1 раз и автоматически разделяет его на варианты,
+ * если в файле несколько отдельных модулей/кустов, либо сохраняет как единый объект.
  */
-function loadPlantVariants(filename, scaleMode = 'height') {
-  const cacheKey = `${filename}|${scaleMode}`;
+function loadPlantVariants(filename, scaleMode = 'height', matOpts = {}) {
+  const cacheKey = `${filename}|${scaleMode}|${matOpts.tintHex || ''}|${matOpts.isOpaqueSolid ? 1 : 0}`;
   if (!gltfPlantCache.has(cacheKey)) {
     const promise = new Promise((resolve) => {
       envGltfLoader.load(
@@ -2788,11 +2799,11 @@ function loadPlantVariants(filename, scaleMode = 'height') {
           const variants = [];
           if (treatAsVariants) {
             for (const ch of candidates) {
-              const parts = bakeNodeToNormalizedParts(ch, scaleMode);
+              const parts = bakeNodeToNormalizedParts(ch, scaleMode, matOpts);
               if (parts.length > 0) variants.push(parts);
             }
           } else {
-            const parts = bakeNodeToNormalizedParts(root, scaleMode);
+            const parts = bakeNodeToNormalizedParts(root, scaleMode, matOpts);
             if (parts.length > 0) variants.push(parts);
           }
 
@@ -3181,88 +3192,376 @@ function buildWorld() {
 
   // Старые мультяшные облака удалены — небо и облака рисуются фотореалистичной HDRI-картой
 
-  // Хелпер коттеджей
-  function createCottage(x, z, yaw, wallTex, roofTex, w = 9.5, h = 5.2, dep = 8.2) {
-    noTreeZones.push({ x, z, r: Math.max(w, dep) * 0.85 });
+  // Реалистично-пародийный генератор пригородных домов GoatVille (Goat Simulator):
+  // бетонный цоколь 0.5м, спокойная штукатурка с пилястрами и карнизом, скатная крыша со свесами 0.4м,
+  // водостоками и кирпичным дымоходом, объёмные окна с тёмным стеклом 0x243442 и бетонное крыльцо со ступеньками и козырьком!
+  const GOATVILLE_FACADE_CYCLE = ['cream', 'greyBlue', 'sand'];
+  let goatHouseCounter = 0;
+
+  function createGoatVilleHouse(x, z, yaw, {
+    w = 9.8,
+    h = 5.0,
+    dep = 8.4,
+    facadeTone = null,    // 'cream' | 'greyBlue' | 'sand' | 'barn' | 'garage'
+    roofKind = 'terracotta', // 'terracotta' | 'slate' | 'shedIron'
+    floors = 1,
+    acornIdx = -1,
+  } = {}) {
+    noTreeZones.push({ x, z, r: Math.max(w, dep) * 0.92 });
+    const gy = getTerrainHeight(x, z);
+    const pbrMats = getWorldPBRMaterials();
+
+    const tone = facadeTone || GOATVILLE_FACADE_CYCLE[goatHouseCounter++ % GOATVILLE_FACADE_CYCLE.length];
+    const isBarn = (tone === 'barn');
+    const isGarage = (tone === 'garage');
+
+    const wallMat = isBarn
+      ? loadDiffuseMaterial('plastered_wall_02_diff_1k.jpg', 2.4, 1.8, { fallbackMap: texPlaza, color: 0x9f3f38, side: THREE.DoubleSide })
+      : isGarage
+        ? pbrMats.siloWall
+        : (tone === 'greyBlue' ? pbrMats.plasterGreyBlue : (tone === 'sand' ? pbrMats.plasterSand : pbrMats.plasterCream));
+
+    const roofMat = (roofKind === 'shedIron' || isBarn || isGarage)
+      ? pbrMats.shedRoofIron
+      : (roofKind === 'slate' ? pbrMats.roofBlue : pbrMats.roofTerracotta);
+
+    const plinthMat  = pbrMats.concretePlinth;
+    const trimMat    = new THREE.MeshLambertMaterial({ color: 0xf4f1ea });
+    const mullionMat = new THREE.MeshLambertMaterial({ color: 0xdad5cc });
+    const glassMat   = pbrMats.goatWindowGlass; // Глубокое тёмное стекло 0x243442
+    const gutterMat  = pbrMats.metalPlate;      // Водостоки и отливы (metal_plate_diff_1k.jpg)
+    const canopyMat  = pbrMats.shedRoofIron;    // Козырёк крыльца (worn_corrugated_iron_diff_1k.jpg)
+    const doorMat    = new THREE.MeshLambertMaterial({ color: isBarn ? 0x5c3622 : 0x6f472c });
+    const handleMat  = new THREE.MeshLambertMaterial({ color: 0xd4b26a });
+    const brickChimMat = new THREE.MeshLambertMaterial({ color: 0x9c493b });
+
+    const plinthH = 0.50;
+    const overhang = 0.42; // Свесы крыши выступают за стены на >= 0.4 м
+    const ridgeRise = Math.min(3.4, dep * 0.30);
+    const eaveY = plinthH + h;
+    const ridgeY = eaveY + ridgeRise;
+
     const g = new THREE.Group();
-    g.position.set(x, 0, z);
+    g.position.set(x, gy, z);
     g.rotation.y = yaw;
 
-    const pbrMats = getWorldPBRMaterials();
-    const wallMat = (wallTex === 'wood') ? pbrMats.woodLight
-      : (wallTex === 'plaster') ? pbrMats.plasterLight
-      : pbrMats.bricks;
-    const roofMat = (roofTex === roofBlue) ? pbrMats.roofBlue : pbrMats.roofTerracotta;
-    const trimMat = pbrMats.concrete;
-    const doorMat = pbrMats.planksWindmill;
-    const winMat  = pbrMats.glassWindow;
+    // 1. Выступающий бетонный фундамент / цоколь высотой 0.5 м (concrete_wall_008_diff_1k.jpg)
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.46, plinthH + 0.16, dep + 0.46), plinthMat);
+    plinth.position.y = plinthH * 0.5 - 0.08;
+    plinth.castShadow = false;
+    plinth.receiveShadow = true;
+    g.add(plinth);
 
-    const base = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 0.52, dep + 0.4), stdMat(0x85807a, 0.9));
-    base.position.y = 0.26; base.receiveShadow = true; base.castShadow = true;
+    // 2. Основные стены дома (штукатурка plastered_wall_02_diff_1k.jpg)
     const walls = new THREE.Mesh(new THREE.BoxGeometry(w, h, dep), wallMat);
-    walls.position.y = h / 2 + 0.45; walls.castShadow = true; walls.receiveShadow = true;
+    walls.position.y = plinthH + h * 0.5;
+    walls.castShadow = true;
+    walls.receiveShadow = true;
+    g.add(walls);
 
-    const roofR = dep * 0.68;
-    const roofGeo = new THREE.CylinderGeometry(roofR, roofR, w + 1.3, 3);
-    roofGeo.rotateZ(Math.PI / 2); roofGeo.rotateX(Math.PI / 6);
-    const roof = new THREE.Mesh(roofGeo, roofMat);
-    roof.scale.set(1.0, 0.75, 1.0); roof.position.y = h + 1.55;
-    roof.castShadow = true; roof.receiveShadow = true;
-
-    const chim = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.4, 1.1), stdMat(0xa64b3a, 0.85));
-    chim.position.set(w * 0.24, h + 2.5, -dep * 0.16); chim.castShadow = true;
-
-    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.98, 2.9, 0.14), trimMat);
-    doorFrame.position.set(0, 1.9, dep / 2 + 0.11);
-    const door = new THREE.Mesh(new THREE.BoxGeometry(1.72, 2.72, 0.08), doorMat);
-    door.position.set(0, 1.85, dep / 2 + 0.18);
-
-    g.add(base, walls, roof, chim, doorFrame, door);
-    for (const sx of [-w * 0.29, w * 0.29]) {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.84, 1.84, 0.12), pbrMats.windowFrame);
-      frame.position.set(sx, 3.3, dep / 2 + 0.10);
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(1.44, 1.44, 0.06), winMat);
-      glass.position.set(sx, 3.3, dep / 2 + 0.17);
-      g.add(frame, glass);
+    // Угловые пилястры по всем 4 углам
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.32, h + 0.06, 0.32), trimMat);
+        pil.position.set(sx * (w * 0.5 - 0.08), plinthH + h * 0.5, sz * (dep * 0.5 - 0.08));
+        pil.castShadow = false; pil.receiveShadow = true;
+        g.add(pil);
+      }
     }
+
+    // Горизонтальный карниз под крышей (и межэтажный поясок для двухэтажных домов)
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(w + 0.30, 0.24, dep + 0.30), trimMat);
+    cornice.position.y = eaveY - 0.08;
+    cornice.castShadow = false; cornice.receiveShadow = true;
+    g.add(cornice);
+
+    if (floors >= 2) {
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(w + 0.18, 0.16, dep + 0.18), trimMat);
+      belt.position.y = plinthH + h * 0.50;
+      g.add(belt);
+    }
+
+    // 3. Скатная крыша с реальными свесами 0.42 м, фронтонами, водостоками и кирпичным дымоходом
+    // Фронтоны по бокам (X = ±w/2)
+    const gableShape = new THREE.Shape();
+    gableShape.moveTo(-dep * 0.5, 0);
+    gableShape.lineTo( dep * 0.5, 0);
+    gableShape.lineTo(0, ridgeRise);
+    gableShape.closePath();
+    const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: w, bevelEnabled: false });
+    gableGeo.translate(0, 0, -w * 0.5);
+    gableGeo.rotateY(Math.PI / 2);
+    const gableMesh = new THREE.Mesh(gableGeo, wallMat);
+    gableMesh.position.y = eaveY;
+    gableMesh.castShadow = true;
+    gableMesh.receiveShadow = true;
+    g.add(gableMesh);
+
+    // Две наклонные скатные плиты крыши со свесами по X и Z на 0.42 м
+    const halfSpanZ = dep * 0.5 + overhang;
+    const slopeAngle = Math.atan2(ridgeRise, dep * 0.5);
+    const slopeLen = halfSpanZ / Math.cos(slopeAngle) + 0.16;
+    const roofW = w + overhang * 2;
+    const roofThick = 0.22;
+
+    for (const side of [-1, 1]) {
+      const slope = new THREE.Mesh(new THREE.BoxGeometry(roofW, roofThick, slopeLen), roofMat);
+      const midZ = side * (halfSpanZ * 0.5);
+      const midY = ridgeY - (halfSpanZ * 0.5) * Math.tan(slopeAngle) + roofThick * 0.45;
+      slope.position.set(0, midY, midZ);
+      slope.rotation.x = side * slopeAngle;
+      slope.castShadow = true;
+      slope.receiveShadow = true;
+      g.add(slope);
+
+      // Горизонтальный жёлоб водостока по краю свеса (metal_plate_diff_1k.jpg)
+      const gutterZ = side * (dep * 0.5 + overhang + 0.04);
+      const gutterY = eaveY - overhang * Math.tan(slopeAngle) - 0.04;
+      const gutter = new THREE.Mesh(new THREE.BoxGeometry(roofW + 0.08, 0.14, 0.16), gutterMat);
+      gutter.position.set(0, gutterY, gutterZ);
+      g.add(gutter);
+
+      // Вертикальная водосточная труба у правого/левого угла
+      const pipeH = Math.max(1.2, gutterY - 0.15);
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, pipeH, 6), gutterMat);
+      pipe.position.set(side * (w * 0.5 + 0.10), pipeH * 0.5 + 0.15, side * (dep * 0.5 + 0.08));
+      g.add(pipe);
+    }
+
+    // Конёк крыши
+    const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(roofW + 0.06, 0.20, 0.34), gutterMat);
+    ridgeCap.position.set(0, ridgeY + 0.12, 0);
+    g.add(ridgeCap);
+
+    // Кирпичный дымоход с бетонным оголовком
+    if (!isGarage) {
+      const chimH = 2.1;
+      const chim = new THREE.Mesh(new THREE.BoxGeometry(0.95, chimH, 0.95), brickChimMat);
+      chim.position.set(w * 0.24, ridgeY + 0.18, -dep * 0.14);
+      chim.castShadow = false; chim.receiveShadow = true;
+      const chimCap = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.16, 1.16), plinthMat);
+      chimCap.position.set(w * 0.24, ridgeY + 0.18 + chimH * 0.5 + 0.08, -dep * 0.14);
+      g.add(chim, chimCap);
+    }
+
+    // 4. Объёмные окна с выступающей белой рамой, подоконником, тонким переплётом и глубоким тёмным стеклом (0x243442)
+    function makeVolumetricWindow(winW = 1.45, winH = 1.42) {
+      const wg = new THREE.Group();
+      const ft = 0.11; // толщина рамы
+      const fd = 0.14; // глубина выноса рамы
+
+      // Глубокое тёмное стекло чуть утоплено внутрь рамы (z = 0.03)
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(winW - 0.04, winH - 0.04, 0.04), glassMat);
+      pane.position.z = 0.03;
+      // Тонкий переплёт
+      const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.055, winH - 0.04, 0.04), mullionMat);
+      vBar.position.z = 0.065;
+      const hBar = new THREE.Mesh(new THREE.BoxGeometry(winW - 0.04, 0.055, 0.04), mullionMat);
+      hBar.position.set(0, winH * 0.10, 0.075);
+
+      // Выступающая белая рама (4 стороны) + выступающий подоконник
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(winW + ft * 2, ft, fd), trimMat);
+      topBar.position.set(0, winH * 0.5 + ft * 0.5, fd * 0.5);
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(winW + ft * 2.8, ft * 1.35, fd + 0.12), trimMat);
+      sill.position.set(0, -winH * 0.5 - ft * 0.55, (fd + 0.12) * 0.5);
+      const leftBar = new THREE.Mesh(new THREE.BoxGeometry(ft, winH, fd), trimMat);
+      leftBar.position.set(-winW * 0.5 - ft * 0.5, 0, fd * 0.5);
+      const rightBar = new THREE.Mesh(new THREE.BoxGeometry(ft, winH, fd), trimMat);
+      rightBar.position.set(winW * 0.5 + ft * 0.5, 0, fd * 0.5);
+
+      wg.add(pane, vBar, hBar, topBar, sill, leftBar, rightBar);
+      return wg;
+    }
+
+    const winFloorYs = floors >= 2
+      ? [plinthH + 1.85, plinthH + h * 0.5 + 1.75]
+      : [plinthH + Math.min(2.35, h * 0.50)];
+
+    // Передняя и задняя стены (Z = ±dep/2)
+    const frontXs = w >= 8.5 ? [-w * 0.31, w * 0.31] : [-w * 0.28, w * 0.28];
+    for (let fIdx = 0; fIdx < winFloorYs.length; fIdx++) {
+      const wy = winFloorYs[fIdx];
+      for (const wx of frontXs) {
+        const wF = makeVolumetricWindow();
+        wF.position.set(wx, wy, dep * 0.5 + 0.01);
+        g.add(wF);
+
+        const wB = makeVolumetricWindow();
+        wB.position.set(wx, wy, -dep * 0.5 - 0.01);
+        wB.rotation.y = Math.PI;
+        g.add(wB);
+      }
+      // Верхнее центральное окно над крыльцом у 2-этажных домов
+      if (fIdx >= 1) {
+        const wTopMid = makeVolumetricWindow(1.35, 1.32);
+        wTopMid.position.set(0, wy, dep * 0.5 + 0.01);
+        g.add(wTopMid);
+      }
+    }
+    // Боковые стены (X = ±w/2)
+    const sideZs = dep >= 8.5 ? [-dep * 0.24, dep * 0.24] : [0];
+    for (const wy of winFloorYs) {
+      for (const wz of sideZs) {
+        const wR = makeVolumetricWindow();
+        wR.position.set(w * 0.5 + 0.01, wy, wz);
+        wR.rotation.y = Math.PI / 2;
+        g.add(wR);
+
+        const wL = makeVolumetricWindow();
+        wL.position.set(-w * 0.5 - 0.01, wy, wz);
+        wL.rotation.y = -Math.PI / 2;
+        g.add(wL);
+      }
+    }
+
+    // 5. Объёмная входная дверь + бетонное крыльцо со ступеньками и козырьком спереди (Z = +dep/2)
+    const doorW = isBarn ? 2.4 : 1.48;
+    const doorH = isBarn ? 3.2 : 2.38;
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(doorW + 0.26, doorH + 0.18, 0.16), trimMat);
+    doorFrame.position.set(0, plinthH + doorH * 0.5 + 0.04, dep * 0.5 + 0.06);
+    const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(doorW, doorH, 0.10), doorMat);
+    doorLeaf.position.set(0, plinthH + doorH * 0.5, dep * 0.5 + 0.10);
+    const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(doorW * 0.55, doorH * 0.30, 0.04), glassMat);
+    doorGlass.position.set(0, plinthH + doorH * 0.68, dep * 0.5 + 0.15);
+    const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.12), handleMat);
+    doorHandle.position.set(doorW * 0.34, plinthH + doorH * 0.45, dep * 0.5 + 0.18);
+    g.add(doorFrame, doorLeaf, doorGlass, doorHandle);
+
+    // Бетонное крыльцо + 2 ступеньки + козырёк со стойками
+    const porchW = Math.max(2.9, doorW + 1.4);
+    const porchD = 1.65;
+    const porchZ = dep * 0.5 + porchD * 0.5 + 0.16;
+    const porchDeck = new THREE.Mesh(new THREE.BoxGeometry(porchW, plinthH, porchD), plinthMat);
+    porchDeck.position.set(0, plinthH * 0.5, porchZ);
+    porchDeck.receiveShadow = true;
+    const step1 = new THREE.Mesh(new THREE.BoxGeometry(porchW - 0.2, plinthH * 0.52, 0.62), plinthMat);
+    step1.position.set(0, plinthH * 0.26, porchZ + porchD * 0.5 + 0.30);
+    step1.receiveShadow = true;
+    g.add(porchDeck, step1);
+
+    const canopyY = plinthH + doorH + 0.46;
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(porchW + 0.4, 0.14, porchD + 0.55), canopyMat);
+    canopy.position.set(0, canopyY, porchZ + 0.05);
+    canopy.rotation.x = 0.16;
+    canopy.receiveShadow = true;
+    g.add(canopy);
+
+    for (const psx of [-porchW * 0.44, porchW * 0.44]) {
+      const colH = canopyY - plinthH - 0.14;
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.14, colH, 0.14), trimMat);
+      col.position.set(psx, plinthH + colH * 0.5, porchZ + porchD * 0.42);
+      g.add(col);
+    }
+
     scene.add(g);
 
-    const body = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(x, (h + 2) / 2, z) });
-    body.quaternion.setFromEuler(0, yaw, 0);
-    body.addShape(new CANNON.Box(new CANNON.Vec3(w / 2 + 0.15, (h + 2) / 2, dep / 2 + 0.15)));
-    world.addBody(body);
-    return { mesh: g, body };
+    // 6. Точные статические коллизии (CANNON.Body, mass: 0) для стен, скатной крыши и крыльца!
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const toWorld = (lx, ly, lz) => new CANNON.Vec3(
+      x + lx * cosY + lz * sinY,
+      gy + ly,
+      z - lx * sinY + lz * cosY
+    );
+
+    // 6a) Стены и фундамент дома
+    const wallBodyH = plinthH + h;
+    const wallBody = new CANNON.Body({
+      mass: 0,
+      type: CANNON.Body.STATIC,
+      material: matWorld,
+      position: toWorld(0, wallBodyH * 0.5, 0),
+    });
+    wallBody.quaternion.setFromEuler(0, yaw, 0);
+    wallBody.addShape(new CANNON.Box(new CANNON.Vec3(w * 0.5 + 0.18, wallBodyH * 0.5, dep * 0.5 + 0.18)));
+    wallBody.updateBoundingRadius(); wallBody.updateAABB();
+    world.addBody(wallBody);
+
+    coveredCarColliders.push({
+      cx: x,
+      cz: z,
+      minY: gy,
+      maxY: gy + wallBodyH,
+      hx: w * 0.5 + 0.18,
+      hz: dep * 0.5 + 0.18,
+      cosY,
+      sinY,
+    });
+
+    // 6b) Два ската крыши (можно бегать и прыгать по крыше!)
+    for (const side of [-1, 1]) {
+      const midZ = side * (halfSpanZ * 0.5);
+      const midY = ridgeY - (halfSpanZ * 0.5) * Math.tan(slopeAngle) + roofThick * 0.45;
+      const qRoof = new CANNON.Quaternion().setFromEuler(0, yaw, 0)
+        .mult(new CANNON.Quaternion().setFromEuler(side * slopeAngle, 0, 0));
+      const roofBody = new CANNON.Body({
+        mass: 0,
+        type: CANNON.Body.STATIC,
+        material: matWorld,
+        position: toWorld(0, midY, midZ),
+        quaternion: qRoof,
+      });
+      roofBody.addShape(new CANNON.Box(new CANNON.Vec3(roofW * 0.5, roofThick * 0.5, slopeLen * 0.5)));
+      roofBody.updateBoundingRadius(); roofBody.updateAABB();
+      world.addBody(roofBody);
+    }
+
+    // 6c) Бетонное крыльцо + ступенька + козырёк (CANNON.Body, mass: 0)
+    const porchBody = new CANNON.Body({
+      mass: 0,
+      type: CANNON.Body.STATIC,
+      material: matWorld,
+      position: toWorld(0, plinthH * 0.5, porchZ),
+    });
+    porchBody.quaternion.setFromEuler(0, yaw, 0);
+    porchBody.addShape(new CANNON.Box(new CANNON.Vec3(porchW * 0.5, plinthH * 0.5, porchD * 0.5)));
+    porchBody.addShape(
+      new CANNON.Box(new CANNON.Vec3((porchW - 0.2) * 0.5, plinthH * 0.26, 0.31)),
+      new CANNON.Vec3(0, -plinthH * 0.24, porchD * 0.5 + 0.30)
+    );
+    porchBody.updateBoundingRadius(); porchBody.updateAABB();
+    world.addBody(porchBody);
+
+    const canopyBody = new CANNON.Body({
+      mass: 0,
+      type: CANNON.Body.STATIC,
+      material: matWorld,
+      position: toWorld(0, canopyY, porchZ + 0.05),
+      quaternion: new CANNON.Quaternion().setFromEuler(0, yaw, 0).mult(new CANNON.Quaternion().setFromEuler(0.16, 0, 0)),
+    });
+    canopyBody.addShape(new CANNON.Box(new CANNON.Vec3((porchW + 0.4) * 0.5, 0.08, (porchD + 0.55) * 0.5)));
+    canopyBody.updateBoundingRadius(); canopyBody.updateAABB();
+    world.addBody(canopyBody);
+
+    if (acornIdx >= 0 && roofHeightHooks.has(acornIdx)) {
+      roofHeightHooks.get(acornIdx)(gy + ridgeY + 0.95);
+    }
+
+    return { mesh: g, body: wallBody, ridgeWorldY: gy + ridgeY, eaveWorldY: gy + eaveY };
   }
 
-  const HOUSE_STYLE_CYCLE = [
-    'plaster-terracotta',
-    'brick-blue',
-    'wood-terracotta',
-    'plaster-blue',
-    'brick-terracotta',
-    'wood-blue',
-  ];
-  let glbHouseIndex = 0;
+  function createCottage(x, z, yaw, wallTex, roofTex, w = 9.5, h = 5.2, dep = 8.2) {
+    return createGoatVilleHouse(x, z, yaw, { w, h, dep });
+  }
+
   function createGlbHouse(filename, x, z, yaw, targetSize, wallTex, roofTex, fw = 9.5, fh = 5.2, fdep = 8.2, acornIdx = -1, wallKind = null) {
-    noTreeZones.push({ x, z, r: targetSize * 0.88 });
-    const chosenStyle = wallKind || HOUSE_STYLE_CYCLE[glbHouseIndex++ % HOUSE_STYLE_CYCLE.length];
-    const fallbackKind = chosenStyle.startsWith('wood-') ? 'wood'
-      : chosenStyle.startsWith('plaster-') ? 'plaster'
-      : 'brick';
-    placeKenneyModel({
-      filename,
-      x,
-      z,
-      yaw,
-      targetSize,
-      scaleMode: 'maxHoriz',
-      pbrStyle: chosenStyle,
-      fallbackBuilder: () => createCottage(x, z, yaw, fallbackKind, roofTex, fw, fh, fdep),
-      onLoaded: (holder, finalSize) => {
-        if (acornIdx >= 0 && roofHeightHooks.has(acornIdx)) {
-          roofHeightHooks.get(acornIdx)(finalSize.y + 1.15);
-        }
-      },
+    // Заменяем мультяшные кубики Kenney building-*.glb на аккуратные пригородные дома GoatVille!
+    const isBigBarn = (acornIdx === 3) || /building-t/i.test(filename);
+    const isGarageBuilding = (x > 120 && /building-k/i.test(filename));
+    const isTwoStory = !isBigBarn && !isGarageBuilding && (fw >= 9.6 || targetSize >= 11.0);
+    const finalH = isBigBarn ? Math.max(6.8, fh) : (isTwoStory ? 6.6 : Math.max(4.6, fh));
+    const roofKind = isBigBarn || isGarageBuilding
+      ? 'shedIron'
+      : (roofTex === roofBlue || roofTex === roofViolet ? 'slate' : 'terracotta');
+    const tone = isBigBarn ? 'barn' : (isGarageBuilding ? 'garage' : wallKind);
+    return createGoatVilleHouse(x, z, yaw, {
+      w: fw,
+      h: finalH,
+      dep: fdep,
+      facadeTone: tone,
+      roofKind,
+      floors: isTwoStory ? 2 : 1,
+      acornIdx,
     });
   }
 
@@ -3354,13 +3653,14 @@ function buildWorld() {
     useMetalness: true,
     normalScale: 0.62,
   });
-  // Светлый чистый бетон для скейт-парка и рамп (./textures/concrete_wall_008_diff_1k.jpg, color: 0xd8dce0)
+  // Светлый бетон для рамп, тротуаров и пола скейт-парка (./textures/concrete_wall_008_diff_1k.jpg, color: 0xdce0e4)
   const skateRampConcreteMat = loadDiffuseMaterial('concrete_wall_008_diff_1k.jpg', 2, 3, {
     fallbackMap: texConcrete,
-    roughness: 0.76,
-    metalness: 0.02,
-    envMapIntensity: 1.1,
-    color: 0xd8dce0,
+    color: 0xdce0e4,
+  });
+  const rampMetalPlateMat = loadDiffuseMaterial('metal_plate_diff_1k.jpg', 3, 1, {
+    fallbackMap: texConcrete,
+    color: 0xb8c2cc,
   });
   // Светлое дерево для бортиков и перил скейт-парка (Planks039, color: 0xdba972, без тёмных aoMap/metalnessMap)
   const skateWoodRailMat = loadPBRMaterial('Planks039_1K-JPG', 3, 1, {
@@ -3461,7 +3761,7 @@ function buildWorld() {
     rg.add(deck);
 
     // Бортики и перила: светлое дерево (Planks039 0xdba972) + яркие металлические трубы (0x3b82f6 и 0xf59e0b)
-    const curbMat = isSkateStyle ? skateWoodRailMat : skateWoodRailMat;
+    const curbMat = isSkateStyle ? skateWoodRailMat : rampMetalPlateMat;
     [-1, 1].forEach((sideSign) => {
       const sx = sideSign * (width / 2 + 0.11);
       const curb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.62, length), curbMat);
@@ -3573,12 +3873,9 @@ function buildWorld() {
   // БИОМ 1: ЦЕНТР (0, 0) — ДЕРЕВЕНСКАЯ ПЛОЩАДЬ
   // ==========================================================================
   noTreeZones.push({ x: 0, z: 0, r: 34 });
-  const plazaMat = loadPBRMaterial('Concrete049_1K-JPG', 6, 6, {
+  const plazaMat = loadDiffuseMaterial('concrete_wall_008_diff_1k.jpg', 7, 7, {
     fallbackMap: texPlaza,
-    fallbackRoughness: 0.88,
-    roughness: 0.90,
-    useNormal: false,
-    useRoughness: false,
+    color: 0xdce0e4,
   });
   const plaza = new THREE.Mesh(
     new THREE.CylinderGeometry(20, 20.4, 0.08, 32),
@@ -3586,6 +3883,22 @@ function buildWorld() {
   );
   plaza.position.y = 0.035; plaza.receiveShadow = true;
   scene.add(plaza);
+
+  // Бетонные тротуары вдоль главных дорог в деревне (concrete_wall_008_diff_1k.jpg, color: 0xdce0e4)
+  const sidewalkMat = loadDiffuseMaterial('concrete_wall_008_diff_1k.jpg', 1, 22, {
+    fallbackMap: texConcrete,
+    color: 0xdce0e4,
+  });
+  for (const sx of [-5.7, 5.7]) {
+    const swNS = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 160), sidewalkMat);
+    swNS.rotation.x = -Math.PI / 2; swNS.position.set(sx, 0.028, 0); swNS.receiveShadow = true;
+    scene.add(swNS);
+  }
+  for (const sz of [-5.7, 5.7]) {
+    const swEW = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 160), sidewalkMat);
+    swEW.rotation.x = -Math.PI / 2; swEW.rotation.z = Math.PI / 2; swEW.position.set(0, 0.026, sz); swEW.receiveShadow = true;
+    scene.add(swEW);
+  }
 
   createGlbHouse('building-a.glb',  26, -24, -0.35, 11.5, wallPlasterWarm,  roofRed,    10.0, 5.2, 8.2);
   createGlbHouse('building-b.glb', -28,  24,  2.85, 11.0, wallPlasterBlue,  roofBlue,    9.6, 5.0, 8.0);
@@ -3844,6 +4157,34 @@ function buildWorld() {
     pbrStyle: 'silo',
     fallbackBuilder: () => createFallbackTank(-28, -156, 0.2),
   });
+
+  // Металлический фермерский ангар-гараж (стены corrugated_iron_03_diff_1k.jpg, крыша worn_corrugated_iron_diff_1k.jpg)
+  (function createFarmHangar() {
+    const hx = 28, hz = -132, hw = 10.0, hh = 4.6, hd = 8.0;
+    noTreeZones.push({ x: hx, z: hz, r: 9.0 });
+    const pbrMats = getWorldPBRMaterials();
+    const hg = new THREE.Group();
+    hg.position.set(hx, getTerrainHeight(hx, hz), hz);
+    hg.rotation.y = -0.35;
+
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(hw + 0.4, 0.45, hd + 0.4), pbrMats.concretePlinth);
+    plinth.position.y = 0.22; plinth.receiveShadow = true;
+    const backW = new THREE.Mesh(new THREE.BoxGeometry(hw, hh, 0.35), pbrMats.siloWall);
+    backW.position.set(0, 0.4 + hh * 0.5, -hd * 0.5 + 0.18); backW.receiveShadow = true;
+    const leftW = new THREE.Mesh(new THREE.BoxGeometry(0.35, hh, hd), pbrMats.siloWall);
+    leftW.position.set(-hw * 0.5 + 0.18, 0.4 + hh * 0.5, 0); leftW.receiveShadow = true;
+    const rightW = new THREE.Mesh(new THREE.BoxGeometry(0.35, hh, hd), pbrMats.siloWall);
+    rightW.position.set(hw * 0.5 - 0.18, 0.4 + hh * 0.5, 0); rightW.receiveShadow = true;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(hw + 0.9, 0.24, hd + 0.9), pbrMats.shedRoofIron);
+    roof.position.set(0, 0.4 + hh + 0.14, 0); roof.rotation.x = 0.08; roof.castShadow = true; roof.receiveShadow = true;
+    hg.add(plinth, backW, leftW, rightW, roof);
+    scene.add(hg);
+
+    addStaticBoxColliderFromMesh(backW);
+    addStaticBoxColliderFromMesh(leftW);
+    addStaticBoxColliderFromMesh(rightW);
+    addStaticBoxColliderFromMesh(roof);
+  })();
 
   // Ветряк windmill.glb (~16м) покрытый досками Planks039 с мягким fallback на процедурную мельницу
   placeKenneyModel({
@@ -4366,10 +4707,7 @@ function buildWorld() {
   // Светлый бетонный пол скейт-парка (./textures/concrete_wall_008_diff_1k.jpg, color: 0xd8dce0)
   const skateConcreteMat = loadDiffuseMaterial('concrete_wall_008_diff_1k.jpg', 10, 9, {
     fallbackMap: texConcrete,
-    roughness: 0.76,
-    metalness: 0.02,
-    envMapIntensity: 1.05,
-    color: 0xd8dce0,
+    color: 0xdce0e4,
   });
   const skatePad = new THREE.Mesh(
     new THREE.BoxGeometry(62, 0.08, 56),
@@ -4864,26 +5202,56 @@ function buildWorld() {
     });
   })();
 
-  // 3b) Пучки 3D-травы (grass_medium_01_1k.gltf) — без теней, строго на поверхности холмов
-  loadPlantVariants('grass_medium_01_1k.gltf', 'height').then((variants) => {
+  // Хелпер точек вдоль обочин главных дорог и вокруг берега озера
+  function sampleRoadsideOrLakePoint() {
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const mode = Math.random();
+      let x, z;
+      if (mode < 0.45) {
+        // Обочины север-юг дороги
+        const side = Math.random() < 0.5 ? -1 : 1;
+        x = side * (7.2 + Math.random() * 6.5);
+        z = (Math.random() - 0.5) * 280;
+      } else if (mode < 0.78) {
+        // Обочины восток-запад дороги
+        const side = Math.random() < 0.5 ? -1 : 1;
+        x = (Math.random() - 0.5) * 240;
+        z = side * (7.2 + Math.random() * 6.5);
+      } else {
+        // Берег озера и пляжа
+        const ang = Math.random() * Math.PI * 2;
+        const rad = 36.5 + Math.random() * 14.0;
+        x = Math.cos(ang) * rad;
+        z = 156 + Math.sin(ang) * rad;
+      }
+      if (Math.abs(x) > HALF_WORLD - 12 || Math.abs(z) > HALF_WORLD - 12) continue;
+      if (Math.hypot(x, z) < 22) continue;
+      if (Math.hypot(x, z - 156) < 34.5) continue;
+      if (isClearGround(x, z)) return { x, z };
+    }
+    return sampleMeadowPoint(true);
+  }
+
+  // 3b) Полевая бермудская трава (./models/grass_bermuda_01_1k.gltf с оттенком 0x567530, 120–150 инстансов через InstancedMesh)
+  loadPlantVariants('grass_bermuda_01_1k.gltf', 'height', { tintHex: 0x567530 }).then((variants) => {
     if (!variants) {
       spawnFallbackGrass();
       return;
     }
     const transforms = [];
-    const targetCount = isMobile ? 85 : 135;
+    const targetCount = isMobile ? 125 : 150;
     for (let i = 0; i < targetCount; i++) {
-      const pt = sampleMeadowPoint(true);
+      const pt = sampleRoadsideOrLakePoint();
       if (!pt) continue;
-      const h = 0.45 + Math.random() * 0.40;
-      const w = h * (0.85 + Math.random() * 0.35);
+      const h = 0.44 + Math.random() * 0.36;
+      const w = h * (0.90 + Math.random() * 0.35);
       transforms.push({
         x: pt.x,
         y: getMinTerrainHeightInRadius(pt.x, pt.z, 0.35) - 0.06,
         z: pt.z,
         rotY: Math.random() * Math.PI * 2,
-        tiltX: (Math.random() - 0.5) * 0.10,
-        tiltZ: (Math.random() - 0.5) * 0.10,
+        tiltX: (Math.random() - 0.5) * 0.08,
+        tiltZ: (Math.random() - 0.5) * 0.08,
         sx: w,
         sy: h,
         sz: w,
@@ -4892,19 +5260,19 @@ function buildWorld() {
     buildInstancedPlantGroup(variants, transforms, { castShadow: false, receiveShadow: false });
   });
 
-  // 3c) Полевые цветы (flower_empodium_1k.gltf) — без теней, строго на поверхности холмов
-  loadPlantVariants('flower_empodium_1k.gltf', 'height').then((variants) => {
+  // 3c) Полевые цветы барвинок (./models/periwinkle_plant_1k.gltf, 120–150 инстансов через InstancedMesh) вдоль обочин и у озера
+  loadPlantVariants('periwinkle_plant_1k.gltf', 'height').then((variants) => {
     if (!variants) {
       spawnFallbackFlowers();
       return;
     }
     const transforms = [];
-    const targetCount = isMobile ? 55 : 90;
+    const targetCount = isMobile ? 120 : 145;
     for (let i = 0; i < targetCount; i++) {
-      const pt = sampleMeadowPoint(true);
+      const pt = sampleRoadsideOrLakePoint();
       if (!pt) continue;
-      const h = 0.38 + Math.random() * 0.30;
-      const w = h * (0.9 + Math.random() * 0.25);
+      const h = 0.36 + Math.random() * 0.28;
+      const w = h * (0.92 + Math.random() * 0.28);
       transforms.push({
         x: pt.x,
         y: getMinTerrainHeightInRadius(pt.x, pt.z, 0.30) - 0.06,
@@ -5129,13 +5497,9 @@ function clearAndSpawnBreakables() {
     [-16, 126, 0.4], [16, 126, -0.4], [-118, -14, Math.PI / 2], [-118, 14, Math.PI / 2],
   ].forEach(([x, z, y]) => spawnBench(x, z, y));
 
-  // Фонари вдоль всех 4 магистралей и на площади
+  // Ломаемые декоративные фонари на центральной площади (вдоль дорог стоят 3D-фонари street_lamp_01_1k.gltf!)
   [
     [-13.5, -13.5], [13.5, 13.5], [-13.5, 13.5], [16.5, -8.5],
-    [-6, -45], [6, -45], [-6, -90], [6, -90],
-    [-6,  45], [6,  45], [-6,  90], [6,  90],
-    [-45, -6], [-45, 6], [-90, -6], [-90, 6],
-    [ 45, -6], [ 45, 6], [ 90, -6], [ 90, 6],
   ].forEach(([x, z]) => spawnLamp(x, z));
 
   // Почтовые ящики
@@ -5260,9 +5624,9 @@ function loadNormalizedGltfTemplate(filename, targetSize = 1.0, scaleMode = 'hei
           const orient = new THREE.Group();
           let sourceNode = raw;
 
-          // Защита от склеенных пар в .gltf (например, если metal_trash_can_1k.gltf содержит 2 урны рядом):
-          // оставляем строго ОДИН одиночный экземпляр урны!
-          if (/trash_can/i.test(filename)) {
+          // Защита от мульти-паков в .gltf (урны, модульные заборы, столбы, пожарные лестницы):
+          // извлекаем строго ОДИН основной модуль!
+          if (/trash_can|modular_chainlink_fence|modular_electricity_poles|modular_fire_escape/i.test(filename)) {
             raw.updateMatrixWorld(true);
             let container = raw;
             while (container.children.length === 1 && !container.children[0].isMesh && container.children[0].children.length > 0) {
@@ -5377,11 +5741,7 @@ function loadNormalizedGltfTemplate(filename, targetSize = 1.0, scaleMode = 'hei
             const fixedMats = mats.map((origM) => {
               if (!origM) return origM;
               if (!isBush) {
-                if (origM.map) setSRGBTex(origM.map);
-                if (isMobile) return convertToMobileLambert(origM);
-                if ('envMapIntensity' in origM) origM.envMapIntensity = 1.15;
-                origM.needsUpdate = true;
-                return origM;
+                return convertToLightweightLambert(origM);
               }
               // Естественный травянисто-оливковый материал кустов (color: 0x52702c, гармонирует с травой)
               const hasSeparateAlpha = Boolean(origM.alphaMap);
@@ -5587,6 +5947,251 @@ function spawnStaticWorldModels() {
     }
     scene.add(grp);
   });
+
+  // 4. Уличные фонари (./models/street_lamp_01_1k.gltf) вдоль главных дорог каждые 24м со статическими коллизиями
+  const STREET_LAMP_SPOTS = [];
+  for (let z = -120; z <= 120; z += 24) {
+    if (Math.abs(z) < 20) continue;
+    STREET_LAMP_SPOTS.push({ x: 5.9, z, yaw: -Math.PI / 2 });
+  }
+  for (let x = -96; x <= 96; x += 24) {
+    if (Math.abs(x) < 20) continue;
+    STREET_LAMP_SPOTS.push({ x, z: 5.9, yaw: Math.PI });
+  }
+  for (const sp of STREET_LAMP_SPOTS) noTreeZones.push({ x: sp.x, z: sp.z, r: 2.2 });
+
+  loadPlantVariants('street_lamp_01_1k.gltf', 'height', { isOpaqueSolid: true }).then((variants) => {
+    if (!variants) return;
+    const lampTransforms = STREET_LAMP_SPOTS.map((sp) => {
+      const gy = getTerrainHeight(sp.x, sp.z);
+      const b = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(sp.x, gy + 2.6, sp.z) });
+      b.addShape(new CANNON.Cylinder(0.22, 0.28, 5.2, 6));
+      b.updateBoundingRadius(); b.updateAABB();
+      world.addBody(b);
+      return { x: sp.x, y: gy - 0.05, z: sp.z, rotY: sp.yaw, sx: 5.4, sy: 5.4, sz: 5.4 };
+    });
+    buildInstancedPlantGroup([variants[0]], lampTransforms, { castShadow: false, receiveShadow: true });
+  });
+
+  // 5. Столбы ЛЭП (./models/modular_electricity_poles_1k.gltf — одиночный столб через InstancedMesh) каждые 24м + коллизии
+  const POWER_POLE_SPOTS = [];
+  for (let z = -120; z <= 120; z += 24) {
+    if (Math.abs(z) < 20) continue;
+    POWER_POLE_SPOTS.push({ x: -6.6, z, yaw: 0 });
+  }
+  for (let x = -96; x <= 96; x += 24) {
+    if (Math.abs(x) < 20) continue;
+    POWER_POLE_SPOTS.push({ x, z: -6.6, yaw: Math.PI / 2 });
+  }
+  for (const sp of POWER_POLE_SPOTS) noTreeZones.push({ x: sp.x, z: sp.z, r: 2.5 });
+
+  loadPlantVariants('modular_electricity_poles_1k.gltf', 'height', { isOpaqueSolid: true }).then((variants) => {
+    if (!variants) return;
+    // Выбираем ровно один самый стройный вертикальный столб из модульного набора
+    let bestVariant = variants[0];
+    let bestSlender = -1;
+    for (const v of variants) {
+      const p0 = v[0];
+      const maxXZ = p0 && p0.aspect ? Math.max(0.05, p0.aspect.x, p0.aspect.z) : 0.4;
+      const slender = 1.0 / maxXZ;
+      if (slender > bestSlender) { bestSlender = slender; bestVariant = v; }
+    }
+    const poleTransforms = POWER_POLE_SPOTS.map((sp) => {
+      const gy = getTerrainHeight(sp.x, sp.z);
+      const b = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(sp.x, gy + 4.4, sp.z) });
+      b.addShape(new CANNON.Cylinder(0.26, 0.34, 8.8, 6));
+      b.updateBoundingRadius(); b.updateAABB();
+      world.addBody(b);
+      return { x: sp.x, y: gy - 0.08, z: sp.z, rotY: sp.yaw, sx: 9.2, sy: 9.2, sz: 9.2 };
+    });
+    buildInstancedPlantGroup([bestVariant], poleTransforms, { castShadow: false, receiveShadow: true });
+  });
+
+  // 6. Мачты прожекторов (./models/flood_lights_1k.gltf — 6 шт.) по углам скейт-парка и стройплощадки
+  const FLOOD_LIGHT_SPOTS = [
+    { x: -166.5, z: -24.0, yaw:  0.75 }, // Скейт-парк СЗ
+    { x: -166.5, z:  24.0, yaw:  2.35 }, // Скейт-парк ЮЗ
+    { x: -112.0, z: -24.0, yaw: -0.75 }, // Скейт-парк СВ
+    { x: -112.0, z:  24.0, yaw: -2.35 }, // Скейт-парк ЮВ
+    { x:  113.0, z: -28.0, yaw:  0.80 }, // Стройплощадка СЗ
+    { x:  168.0, z:  28.0, yaw: -2.40 }, // Стройплощадка ЮВ
+  ];
+  for (const sp of FLOOD_LIGHT_SPOTS) noTreeZones.push({ x: sp.x, z: sp.z, r: 3.0 });
+
+  loadNormalizedGltfTemplate('flood_lights_1k.gltf', 5.8, 'height', true).then((tpl) => {
+    if (!tpl) return;
+    const grp = new THREE.Group();
+    grp.name = 'static_flood_lights';
+    for (const sp of FLOOD_LIGHT_SPOTS) {
+      const gy = getTerrainHeight(sp.x, sp.z);
+      const clone = tpl.template.clone(true);
+      clone.position.set(sp.x, gy - 0.04, sp.z);
+      clone.rotation.y = sp.yaw;
+      grp.add(clone);
+      const b = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(sp.x, gy + 2.8, sp.z) });
+      b.addShape(new CANNON.Box(new CANNON.Vec3(0.45, 2.8, 0.45)));
+      b.updateBoundingRadius(); b.updateAABB();
+      world.addBody(b);
+    }
+    scene.add(grp);
+  });
+
+  // 7. Бетонные дорожные блоки (concrete_road_barrier_1k.gltf и concrete_road_barrier_02_1k.gltf) у стройки и на поворотах
+  const BARRIER_1_SPOTS = [
+    { x: 108.5, z:  -9.0, yaw: Math.PI / 2 },
+    { x: 108.5, z:   9.0, yaw: Math.PI / 2 },
+    { x: 120.0, z:  29.5, yaw: 0 },
+    { x: 156.0, z:  29.5, yaw: 0 },
+    { x: -107.0, z: -10.0, yaw: Math.PI / 2 },
+    { x:   -9.5, z:-108.0, yaw: 0.25 },
+  ];
+  const BARRIER_2_SPOTS = [
+    { x: 108.5, z: -13.2, yaw: Math.PI / 2 },
+    { x: 108.5, z:  13.2, yaw: Math.PI / 2 },
+    { x: 124.2, z:  29.5, yaw: 0 },
+    { x: 160.2, z:  29.5, yaw: 0 },
+    { x: -107.0, z:  10.0, yaw: Math.PI / 2 },
+    { x:    9.5, z:-108.0, yaw: -0.25 },
+  ];
+
+  function spawnConcreteBarriers(filename, spots) {
+    loadNormalizedGltfTemplate(filename, 3.4, 'maxHoriz', true, false, true).then((tpl) => {
+      if (!tpl) return;
+      const grp = new THREE.Group();
+      for (const sp of spots) {
+        const gy = getTerrainHeight(sp.x, sp.z);
+        const clone = tpl.template.clone(true);
+        clone.position.set(sp.x, gy - 0.03, sp.z);
+        clone.rotation.y = sp.yaw;
+        grp.add(clone);
+
+        const hx = Math.max(0.35, tpl.size.x * 0.5);
+        const hy = Math.max(0.38, tpl.size.y * 0.5);
+        const hz = Math.max(0.35, tpl.size.z * 0.5);
+        const b = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(sp.x, gy + hy, sp.z) });
+        b.quaternion.setFromEuler(0, sp.yaw, 0);
+        b.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
+        b.updateBoundingRadius(); b.updateAABB();
+        world.addBody(b);
+
+        coveredCarColliders.push({
+          cx: sp.x, cz: sp.z, minY: gy, maxY: gy + tpl.size.y,
+          hx, hz, cosY: Math.cos(sp.yaw), sinY: Math.sin(sp.yaw),
+        });
+      }
+      scene.add(grp);
+    });
+  }
+  spawnConcreteBarriers('concrete_road_barrier_1k.gltf', BARRIER_1_SPOTS);
+  spawnConcreteBarriers('concrete_road_barrier_02_1k.gltf', BARRIER_2_SPOTS);
+
+  // 8. Забор-рабица (./models/modular_chainlink_fence_1k.gltf) вокруг стройплощадки со статическими коллизиями
+  const CHAINLINK_SPOTS = [];
+  for (let x = 114; x <= 156; x += 6) {
+    CHAINLINK_SPOTS.push({ x, z: -32.2, yaw: 0 });
+    CHAINLINK_SPOTS.push({ x, z:  32.2, yaw: 0 });
+  }
+  for (let z = -12; z <= 24; z += 6) {
+    CHAINLINK_SPOTS.push({ x: 172.2, z, yaw: Math.PI / 2 });
+  }
+  loadNormalizedGltfTemplate('modular_chainlink_fence_1k.gltf', 6.0, 'maxHoriz', true, false, true).then((tpl) => {
+    if (!tpl) return;
+    const grp = new THREE.Group();
+    grp.name = 'static_chainlink_fences';
+    const hx = Math.max(2.8, tpl.size.x * 0.5);
+    const hy = Math.max(1.1, tpl.size.y * 0.5);
+    const hz = Math.max(0.22, tpl.size.z * 0.5);
+
+    for (const sp of CHAINLINK_SPOTS) {
+      const gy = getTerrainHeight(sp.x, sp.z);
+      const clone = tpl.template.clone(true);
+      clone.position.set(sp.x, gy - 0.04, sp.z);
+      clone.rotation.y = sp.yaw;
+      grp.add(clone);
+
+      const b = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(sp.x, gy + hy, sp.z) });
+      b.quaternion.setFromEuler(0, sp.yaw, 0);
+      b.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
+      b.updateBoundingRadius(); b.updateAABB();
+      world.addBody(b);
+
+      coveredCarColliders.push({
+        cx: sp.x, cz: sp.z, minY: gy, maxY: gy + hy * 2,
+        hx, hz, cosY: Math.cos(sp.yaw), sinY: Math.sin(sp.yaw),
+      });
+    }
+    scene.add(grp);
+  });
+
+  // 9. Пожарная лестница (./models/modular_fire_escape_1k.gltf) сбоку от большого амбара (-16, -152)
+  //    и двухэтажного дома на площади (26, -24) со ступенчатыми коллизиями для подъёма на крышу!
+  const FIRE_ESCAPE_SPOTS = [
+    // Сбоку большого фермерского амбара (-16, -152, yaw=0.22, w=14, dep=10.5, eaveY=7.7м -> прямо к крыше с Жёлудем!)
+    { x: -8.1, z: -153.7, yaw: 0.22 + Math.PI / 2, topY: 7.75, runLen: 9.2 },
+    // Сбоку двухэтажного дома у центральной площади (26, -24, yaw=-0.35, w=10, dep=8.2, eaveY=7.1м)
+    { x: 31.6, z: -22.0, yaw: -0.35 + Math.PI / 2, topY: 7.15, runLen: 8.4 },
+  ];
+  loadNormalizedGltfTemplate('modular_fire_escape_1k.gltf', 7.6, 'height', true).then((tpl) => {
+    const grp = new THREE.Group();
+    grp.name = 'static_fire_escapes';
+    const metalMat = getWorldPBRMaterials().metalPlate;
+
+    for (const fe of FIRE_ESCAPE_SPOTS) {
+      const gy = getTerrainHeight(fe.x, fe.z);
+      if (tpl) {
+        const clone = tpl.template.clone(true);
+        const scaleY = fe.topY / Math.max(0.5, tpl.size.y);
+        clone.scale.set(scaleY, scaleY, scaleY);
+        clone.position.set(fe.x, gy - 0.04, fe.z);
+        clone.rotation.y = fe.yaw;
+        grp.add(clone);
+      }
+
+      // Ступенчатые + плавно-наклонные коллизии (CANNON.Body mass: 0), чтобы хряк уверенно забегал на крышу!
+      const feCos = Math.cos(fe.yaw);
+      const feSin = Math.sin(fe.yaw);
+      const slopeAng = Math.atan2(fe.topY, fe.runLen);
+      const slopeLen = Math.hypot(fe.runLen, fe.topY);
+      const stairW = 1.65;
+
+      // Визуальная опорная рампа-мостик, если 3D-модель короче свеса (гарантирует плавный выход на крышу)
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(stairW, 0.16, 2.2), metalMat);
+      const topLx = 0, topLz = fe.runLen * 0.5 + 0.6;
+      bridge.position.set(
+        fe.x + topLx * feCos + topLz * feSin,
+        gy + fe.topY - 0.06,
+        fe.z - topLx * feSin + topLz * feCos
+      );
+      bridge.rotation.y = fe.yaw;
+      grp.add(bridge);
+
+      const qSlope = new CANNON.Quaternion().setFromEuler(0, fe.yaw, 0)
+        .mult(new CANNON.Quaternion().setFromEuler(-slopeAng, 0, 0));
+      const stairBody = new CANNON.Body({
+        mass: 0,
+        type: CANNON.Body.STATIC,
+        material: matWorld,
+        position: new CANNON.Vec3(fe.x, gy + fe.topY * 0.5 - 0.08, fe.z),
+        quaternion: qSlope,
+      });
+      stairBody.addShape(new CANNON.Box(new CANNON.Vec3(stairW * 0.5, 0.18, slopeLen * 0.5)));
+      stairBody.updateBoundingRadius(); stairBody.updateAABB();
+      world.addBody(stairBody);
+
+      // Верхняя площадка-выход на крышу
+      const landingBody = new CANNON.Body({
+        mass: 0,
+        type: CANNON.Body.STATIC,
+        material: matWorld,
+        position: new CANNON.Vec3(bridge.position.x, bridge.position.y, bridge.position.z),
+      });
+      landingBody.quaternion.setFromEuler(0, fe.yaw, 0);
+      landingBody.addShape(new CANNON.Box(new CANNON.Vec3(stairW * 0.5, 0.12, 1.15)));
+      landingBody.updateBoundingRadius(); landingBody.updateAABB();
+      world.addBody(landingBody);
+    }
+    scene.add(grp);
+  });
 }
 
 // 4. ФИЗИЧЕСКИЕ ЯЩИКИ, ВЗРЫВНЫЕ БОЧКИ И ТЮКИ СЕНА (С ОПТИМИЗАЦИЕЙ СНА > 75м)
@@ -5696,14 +6301,200 @@ const GLTF_DYNAMIC_PROP_SPECS = {
     explosive: false,
     burstColor: 0x8d959e,
   },
+  fire_hydrant: {
+    file: 'fire_hydrant_1k.gltf',
+    targetSize: 1.02,
+    scaleMode: 'height',
+    mass: 10,
+    name: 'Пожарный гидрант',
+    points: 250,
+    explosive: false,
+    isHydrant: true,
+    burstColor: 0x66e3ff,
+  },
+  fire_extinguisher: {
+    file: 'korean_fire_extinguisher_01_1k.gltf',
+    targetSize: 0.72,
+    scaleMode: 'height',
+    mass: 4,
+    name: 'Огнетушитель',
+    points: 300,
+    explosive: false,
+    isExtinguisher: true,
+    burstColor: 0xffffff,
+  },
+  welding_cart: {
+    file: 'portable_welding_cart_1k.gltf',
+    targetSize: 1.28,
+    scaleMode: 'height',
+    mass: 35,
+    name: 'Сварочный аппарат',
+    points: 200,
+    explosive: false,
+    isElectrical: true,
+    burstColor: 0xffe433,
+  },
+  generator: {
+    file: 'portable_generator_1k.gltf',
+    targetSize: 1.05,
+    scaleMode: 'height',
+    mass: 35,
+    name: 'Генератор',
+    points: 200,
+    explosive: false,
+    isElectrical: true,
+    burstColor: 0xffe433,
+  },
+  wet_floor_sign: {
+    file: 'WetFloorSign_01_1k.gltf',
+    targetSize: 0.78,
+    scaleMode: 'height',
+    mass: 3,
+    name: 'Знак «Мокрый пол»',
+    points: 120,
+    explosive: false,
+    burstColor: 0xffd426,
+  },
+  plastic_crate: {
+    file: 'plastic_crate_03_1k.gltf',
+    targetSize: 0.62,
+    scaleMode: 'height',
+    mass: 5,
+    name: 'Пластиковый ящик',
+    points: 115,
+    explosive: false,
+    burstColor: 0x3b82f6,
+  },
+  oil_can: {
+    file: 'small_oil_can_01_1k.gltf',
+    targetSize: 0.42,
+    scaleMode: 'height',
+    mass: 3.5,
+    name: 'Маслёнка',
+    points: 110,
+    explosive: false,
+    burstColor: 0xd9483b,
+  },
+  hand_truck: {
+    file: 'hand_truck_1k.gltf',
+    targetSize: 1.32,
+    scaleMode: 'height',
+    mass: 9,
+    name: 'Ручная тележка',
+    points: 140,
+    explosive: false,
+    burstColor: 0xd95436,
+  },
+  tool_cart: {
+    file: 'tool_cart_1k.gltf',
+    targetSize: 1.08,
+    scaleMode: 'height',
+    mass: 12,
+    name: 'Тележка с инструментами',
+    points: 160,
+    explosive: false,
+    burstColor: 0xcc332b,
+  },
 };
+
+// Активные фонтаны от сбитых пожарных гидрантов (бьют вверх 6 секунд и подбрасывают хряка!)
+const activeGeysers = [];
+const geyserColumnGeo = new THREE.CylinderGeometry(0.18, 0.34, 7.2, 8, 1, true);
+geyserColumnGeo.translate(0, 3.6, 0);
+
+function triggerHydrantBurst(propObj, hitDir, causedByPlayer = true) {
+  if (!propObj || propObj.hydrantTriggered || !propObj.body) return;
+  propObj.hydrantTriggered = true;
+
+  const base = propObj.basePos ? propObj.basePos.clone() : new THREE.Vector3(propObj.body.position.x, getTerrainHeight(propObj.body.position.x, propObj.body.position.z), propObj.body.position.z);
+  const dir = hitDir ? new THREE.Vector3(hitDir.x || 0, 0, hitDir.z || 1) : new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5);
+  if (dir.lengthSq() < 0.001) dir.set(0.7, 0, 0.7);
+  dir.normalize();
+
+  // Гидрант отлетает в сторону
+  propObj.body.wakeUp();
+  propObj.body.velocity.set(dir.x * 11, 10.5, dir.z * 11);
+  propObj.body.angularVelocity.set(9, 6, -8);
+
+  sfx.splash();
+  spawnBurst(base, 0x8be9ff, 14, 10, 0.9);
+  if (causedByPlayer) {
+    addTrick('ПРОРВАЛО ТРУБУ!', 250, base, '#66e3ff');
+  }
+
+  // На месте гидранта 6 секунд бьёт вертикальный фонтан воды
+  const colMat = new THREE.MeshBasicMaterial({
+    color: 0xb8f3ff,
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const colMesh = new THREE.Mesh(geyserColumnGeo, colMat);
+  colMesh.position.set(base.x, base.y, base.z);
+  scene.add(colMesh);
+
+  activeGeysers.push({
+    x: base.x,
+    y: base.y,
+    z: base.z,
+    life: 6.0,
+    maxLife: 6.0,
+    particleTimer: 0,
+    launchCooldown: 0,
+    mesh: colMesh,
+    mat: colMat,
+  });
+}
+
+function triggerExtinguisherJet(propObj, hitDir, causedByPlayer = true) {
+  if (!propObj || !propObj.body) return;
+  const wasActive = (propObj.jetTimer || 0) > 0.2;
+  propObj.jetTimer = 4.0;
+  propObj.foamTimer = 0;
+
+  const dir = hitDir ? new THREE.Vector3(hitDir.x || 0, 0, hitDir.z || 1) : new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5);
+  if (dir.lengthSq() < 0.001) dir.set(1, 0, 0);
+  dir.normalize();
+
+  propObj.body.wakeUp();
+  if (causedByPlayer) markByPlayer(propObj.body, 5.0);
+  propObj.body.velocity.set(dir.x * 16, Math.max(7.0, propObj.body.velocity.y + 6.5), dir.z * 16);
+  propObj.body.angularVelocity.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+
+  if (!wasActive) {
+    sfx.nitro();
+    spawnBurst(propObj.body.position, 0xf2f7ff, 12, 8, 0.9);
+    if (causedByPlayer) {
+      addTrick('РЕАКТИВНЫЙ БАЛЛОН!', 300, propObj.body.position, '#ffffff');
+    }
+  }
+}
+
+function triggerElectricalSparks(propObj, causedByPlayer = true) {
+  if (!propObj || !propObj.body || (propObj.sparkCooldown || 0) > 0) return;
+  propObj.sparkCooldown = 1.05;
+  sfx.spark();
+  spawnBurst(propObj.body.position, 0xffe433, 14, 11, 0.95);
+  spawnBurst(propObj.body.position, 0x70e5ff, 6, 9, 0.65);
+  if (causedByPlayer) {
+    addTrick('КОРОТКОЕ ЗАМЫКАНИЕ!', 200, propObj.body.position, '#ffe84d');
+  }
+}
 
 function clearAndSpawnProps() {
   propSpawnEpoch++;
   const myEpoch = propSpawnEpoch;
   if (grabbedObj && grabbedObj.kind !== 'npc' && grabbedObj.kind !== 'vehicle') releaseGrabbed(false);
-  for (const p of dynamicProps) { scene.remove(p.mesh); world.removeBody(p.body); }
+  for (const p of dynamicProps) {
+    if (p.mesh) scene.remove(p.mesh);
+    if (p.body) world.removeBody(p.body);
+  }
   dynamicProps.length = 0;
+  for (const g of activeGeysers) {
+    if (g.mesh) scene.remove(g.mesh);
+  }
+  activeGeysers.length = 0;
 
   const crateMat  = makeLightMat({ map: texCrate, roughness: 0.78 });
   const hayMat    = stdMat(0xe5bd53, 0.92);
@@ -5717,12 +6508,31 @@ function clearAndSpawnProps() {
       if (other === playerBody && !inTractor) {
         markByPlayer(body, 3.2);
         const pSpd = playerBody.velocity.length();
+        const dir = body.position.vsub(playerBody.position);
+        dir.y = 0;
+        if (dir.lengthSquared() > 0.001) dir.normalize();
+
+        // Пожарный гидрант: сбивается и пускает 6-секундный вертикальный фонтан
+        if (propObj.isHydrant && !propObj.hydrantTriggered && pSpd > 1.8) {
+          triggerHydrantBurst(propObj, dir, true);
+          return;
+        }
+        // Огнетушитель: при сильном ударе активируется реактивная тяга на 4 секунды
+        if (propObj.isExtinguisher && (pSpd > 3.6 || impact > 3.8 || isRagdoll)) {
+          triggerExtinguisherJet(propObj, dir, true);
+          return;
+        }
+        // Сварочный аппарат / генератор: при таране выпускают сноп жёлтых искр
+        if (propObj.isElectrical && pSpd > 2.2) {
+          body.wakeUp();
+          body.applyImpulse(new CANNON.Vec3(dir.x * pSpd * 18, 22, dir.z * pSpd * 18));
+          triggerElectricalSparks(propObj, true);
+          return;
+        }
+
         // Пинаем мелкие предметы при разбеге с начислением очков!
         if (pSpd > 1.8 && !propObj.explosive && propObj.hitCooldown <= 0) {
           propObj.hitCooldown = 0.85;
-          const dir = body.position.vsub(playerBody.position);
-          dir.y = 0;
-          if (dir.lengthSquared() > 0.001) dir.normalize();
           body.wakeUp();
           const kickPower = Math.min(130, pSpd * (isRagdoll ? 14 : 11));
           body.applyImpulse(new CANNON.Vec3(dir.x * kickPower, 28 + pSpd * 3.5, dir.z * kickPower));
@@ -5736,12 +6546,28 @@ function clearAndSpawnProps() {
         }
       } else if (other === tractor.body && inTractor) {
         markByPlayer(body, 3.5);
-        if (propObj.explosive && !propObj.exploded && impact > 5.0) {
+        const dir = body.position.vsub(tractor.body.position);
+        dir.y = 0;
+        if (dir.lengthSquared() > 0.001) dir.normalize();
+        if (propObj.isHydrant && !propObj.hydrantTriggered && impact > 2.2) {
+          triggerHydrantBurst(propObj, dir, true);
+        } else if (propObj.isExtinguisher && impact > 2.5) {
+          triggerExtinguisherJet(propObj, dir, true);
+        } else if (propObj.isElectrical && impact > 2.0) {
+          triggerElectricalSparks(propObj, true);
+        } else if (propObj.explosive && !propObj.exploded && impact > 5.0) {
           explodeBarrel(propObj);
         }
       } else if (isBodyByPlayer(other) && impact > 2.2) {
         markByPlayer(body, 3.0);
-        if (propObj.explosive && !propObj.exploded && impact > 9.0) {
+        const dir = body.position.vsub(other.position);
+        if (propObj.isHydrant && !propObj.hydrantTriggered && impact > 3.5) {
+          triggerHydrantBurst(propObj, dir, true);
+        } else if (propObj.isExtinguisher && impact > 4.0) {
+          triggerExtinguisherJet(propObj, dir, true);
+        } else if (propObj.isElectrical && impact > 3.2) {
+          triggerElectricalSparks(propObj, true);
+        } else if (propObj.explosive && !propObj.exploded && impact > 9.0) {
           explodeBarrel(propObj);
         }
       } else if (propObj.explosive && !propObj.exploded && impact > 11.5) {
@@ -5816,13 +6642,25 @@ function clearAndSpawnProps() {
       mesh.position.copy(body.position);
       mesh.quaternion.copy(body.quaternion);
 
+      if (spec.isHydrant || spec.isElectrical) {
+        body.angularDamping = 0.45;
+        body.sleep();
+      }
       const propObj = {
         kind: spec.explosive ? 'barrel' : typeKey,
         propType: typeKey,
         name: spec.name,
         points: spec.points,
-        explosive: spec.explosive,
-        isExplosive: spec.explosive,
+        explosive: Boolean(spec.explosive),
+        isExplosive: Boolean(spec.explosive),
+        isHydrant: Boolean(spec.isHydrant),
+        isExtinguisher: Boolean(spec.isExtinguisher),
+        isElectrical: Boolean(spec.isElectrical),
+        hydrantTriggered: false,
+        jetTimer: 0,
+        foamTimer: 0,
+        sparkCooldown: 0,
+        basePos: new THREE.Vector3(x, groundY, z),
         burstColor: spec.burstColor,
         halfY: hy,
         mesh,
@@ -5934,7 +6772,7 @@ function clearAndSpawnProps() {
     ['cement_bag',   -153.0, -20.5, 1.6],
   ];
 
-  // Контроль отсутствия дубликатов урн (< 8м) и независимый спавн каждого пропса
+  // Контроль отсутствия дубликатов урн (< 10м) и независимый спавн каждого пропса
   const spawnedTrashCanCoords = [];
   for (const [typeKey, x, z, yaw] of housePropSpawns) {
     if (typeKey === 'trash_can') {
@@ -5943,6 +6781,83 @@ function clearAndSpawnProps() {
       spawnedTrashCanCoords.push([x, z]);
     }
     spawnGltfDynamicProp(typeKey, x, z, yaw);
+  }
+
+  // Пожарные гидранты (./models/fire_hydrant_1k.gltf — 8 шт. вдоль тротуаров)
+  const hydrantSpawns = [
+    [  6.3,  16.5, 0.0],
+    [ -6.3, -19.5, 1.5],
+    [ 18.5,   6.2, 0.5],
+    [-19.5,  -6.2, 2.1],
+    [  6.3, -56.0, 0.2],
+    [ -6.3,  56.0, 3.0],
+    [ 56.0,   6.2, 1.1],
+    [-56.0,   6.2, 0.8],
+  ];
+  for (const [hx, hz, hyaw] of hydrantSpawns) {
+    spawnGltfDynamicProp('fire_hydrant', hx, hz, hyaw);
+  }
+
+  // Реактивные огнетушители (./models/korean_fire_extinguisher_01_1k.gltf — 8 шт. у домов, в скейт-парке и на стройке)
+  const extinguisherSpawns = [
+    [  18.5, -19.0, 0.4], // У дома на площади СВ
+    [ -21.0,  19.0, 1.2], // У дома на площади ЮЗ
+    [  21.5,  17.5, 2.3], // У дома на площади ЮВ
+    [  -8.0, -142.0, 0.7], // У амбара на ферме
+    [ 140.0,  -8.5, 1.5], // На стройплощадке
+    [ 154.0, -18.0, 0.2], // У гаража стройки
+    [-117.0,  -9.0, 2.6], // У входа в скейт-парк
+    [-131.0,  13.5, 1.0], // В скейт-парке
+  ];
+  for (const [ex, ez, eyaw] of extinguisherSpawns) {
+    spawnGltfDynamicProp('fire_extinguisher', ex, ez, eyaw);
+  }
+
+  // Сварочные аппараты и генераторы (mass: 35) на стройке и у гаражей (искры при таране!)
+  const electricalSpawns = [
+    ['welding_cart', 136.5,  -8.0, 0.4],
+    ['generator',    143.0, -19.0, 1.2],
+    ['welding_cart', 158.0, -21.5, -0.8],
+    ['generator',     24.5, -130.0, 0.5], // У фермерского ангара-гаража
+    ['generator',    -38.5,  -8.5, 1.8],  // У западного дома деревни
+  ];
+  for (const [ek, ex, ez, eyaw] of electricalSpawns) {
+    spawnGltfDynamicProp(ek, ex, ez, eyaw);
+  }
+
+  // Мелкий физический реквизит (mass: 3–12): знаки «Мокрый пол» у пирса/пляжа, пластиковые ящики, маслёнки, тележки
+  const smallInteractProps = [
+    // Жёлтые знаки мокрого пола у пирса и пляжа
+    ['wet_floor_sign',   2.6, 121.5,  0.3],
+    ['wet_floor_sign',  -2.8, 125.0, -0.5],
+    ['wet_floor_sign',   1.2, 130.5,  0.8],
+    ['wet_floor_sign', -14.5, 121.5,  0.4],
+    ['wet_floor_sign',  14.5, 123.0, -0.7],
+
+    // Пластиковые ящики во дворах, у амбара и на стройке
+    ['plastic_crate',   20.0, -21.5, 0.2],
+    ['plastic_crate',  -23.5,  21.0, 1.1],
+    ['plastic_crate',  -11.5,-145.5, 0.6],
+    ['plastic_crate',   24.0,-134.5, 1.8],
+    ['plastic_crate',  152.0, -18.5, 0.4],
+
+    // Маслёнки во дворах, у амбара и у гаража
+    ['oil_can',         19.2, -16.0, 0.9],
+    ['oil_can',        -10.2,-146.0, 2.2],
+    ['oil_can',         26.5,-133.5, 0.3],
+    ['oil_can',        138.0,  -9.5, 1.4],
+    ['oil_can',        -19.0,  15.5, 0.7],
+
+    // Ручные тележки и тележки с инструментами во дворах, у амбара и на стройке
+    ['hand_truck',      23.0, -18.0, -0.5],
+    ['hand_truck',     -13.5,-143.0,  0.8],
+    ['hand_truck',     142.5,  -7.5,  1.9],
+    ['tool_cart',       25.5,-136.0,  0.3],
+    ['tool_cart',      156.0, -19.5, -1.2],
+    ['tool_cart',      -24.5, -10.0,  0.6],
+  ];
+  for (const [pk, px, pz, pyaw] of smallInteractProps) {
+    spawnGltfDynamicProp(pk, px, pz, pyaw);
   }
 }
 
@@ -7010,6 +7925,7 @@ function doHeadbutt() {
   }
 
   for (const p of dynamicProps) {
+    if (!p.body || p.exploded) continue;
     const toObj = new THREE.Vector3(p.body.position.x - origin.x, p.body.position.y - origin.y, p.body.position.z - origin.z);
     const dist = toObj.length();
     if (dist < 4.5 && (toObj.normalize().dot(fwd) > 0.22 || dist < 1.9)) {
@@ -7017,6 +7933,14 @@ function doHeadbutt() {
       markByPlayer(p.body, 3.0);
       if (p.explosive && !p.exploded) {
         explodeBarrel(p);
+      } else if (p.isHydrant && !p.hydrantTriggered) {
+        triggerHydrantBurst(p, fwd, true);
+      } else if (p.isExtinguisher) {
+        triggerExtinguisherJet(p, fwd, true);
+      } else if (p.isElectrical) {
+        p.body.wakeUp();
+        p.body.applyImpulse(new CANNON.Vec3(fwd.x * 260, 120, fwd.z * 260));
+        triggerElectricalSparks(p, true);
       } else {
         p.body.wakeUp();
         p.body.applyImpulse(new CANNON.Vec3(fwd.x * 195, 115, fwd.z * 195));
@@ -7151,6 +8075,54 @@ function updateWorldMechanics(dt) {
     }
   }
   wasInLakeWater = inLakeNow;
+
+  // Активные фонтаны от сбитых пожарных гидрантов (6 секунд вертикальная струя, подбрасывающая хряка!)
+  for (let i = activeGeysers.length - 1; i >= 0; i--) {
+    const g = activeGeysers[i];
+    g.life -= dt;
+    if (g.launchCooldown > 0) g.launchCooldown -= dt;
+    if (g.life <= 0) {
+      scene.remove(g.mesh);
+      activeGeysers.splice(i, 1);
+      continue;
+    }
+
+    const fade = Math.min(1.0, g.life / 0.8);
+    const pulse = 0.90 + Math.sin(elapsedTime * 22 + i) * 0.12;
+    g.mesh.scale.set(pulse, fade * (0.94 + Math.cos(elapsedTime * 18) * 0.08), pulse);
+    g.mat.opacity = 0.58 * fade;
+
+    // Скрываем дальний фонтан дальше 80м для экономии GPU
+    const refG = inTractor ? tractor.body.position : playerBody.position;
+    const gDistSq = (g.x - refG.x) * (g.x - refG.x) + (g.z - refG.z) * (g.z - refG.z);
+    g.mesh.visible = gDistSq <= 80 * 80;
+
+    if (g.mesh.visible) {
+      g.particleTimer -= dt;
+      if (g.particleTimer <= 0) {
+        g.particleTimer = isMobile ? 0.14 : 0.09;
+        spawnBurst(new THREE.Vector3(g.x, g.y + 5.8 * fade, g.z), 0xdbf8ff, 2, 4.5, 0.55);
+      }
+    }
+
+    // Подбрасываем хряка (или трактор), если зайти в струю фонтана!
+    if (!inTractor) {
+      const dpXZ = Math.hypot(playerBody.position.x - g.x, playerBody.position.z - g.z);
+      if (dpXZ < 1.75 && playerBody.position.y >= g.y - 0.5 && playerBody.position.y < g.y + 8.2) {
+        playerBody.velocity.y = Math.max(playerBody.velocity.y, 17.5);
+        if (g.launchCooldown <= 0) {
+          g.launchCooldown = 0.65;
+          sfx.splash();
+          spawnBurst(playerBody.position, 0xb8f3ff, 8, 7, 0.75);
+        }
+      }
+    } else {
+      const dtXZ = Math.hypot(tractor.body.position.x - g.x, tractor.body.position.z - g.z);
+      if (dtXZ < 2.2 && tractor.body.position.y < g.y + 6.5) {
+        tractor.body.velocity.y = Math.max(tractor.body.velocity.y, 11.5);
+      }
+    }
+  }
 
   // Батуты (поддержка yBase для батутов на вылетах полутрубы!)
   for (const tr of trampolines) {
@@ -8188,19 +9160,46 @@ function animate() {
   }
   syncGroundedFromContacts();
 
-  // Динамические пропсы: Distance Culling (> 85м скрываем меш) + авто-сон (> 75м)
+  // Динамические пропсы (гидранты, огнетушители, ящики, знаки, тележки): Distance Culling > 80м + реактивные огнетушители!
   const refPos = inTractor ? tractor.body.position : playerBody.position;
-  const CULL_DIST_SQ = 85 * 85;
+  const CULL_DIST_SQ = 80 * 80;
   const SLEEP_DIST_SQ = 75 * 75;
   for (const p of dynamicProps) {
     if (!p.body || p.exploded) continue;
     if (p.hitCooldown > 0) p.hitCooldown -= dt;
+    if (p.sparkCooldown > 0) p.sparkCooldown -= dt;
+
+    // Реактивная тяга сбитого огнетушителя (4 секунды полёта с белым шлейфом пены!)
+    if (p.isExtinguisher && p.jetTimer > 0) {
+      p.jetTimer -= dt;
+      p.body.wakeUp();
+      const jetAxis = new CANNON.Vec3(0, 1, 0);
+      p.body.quaternion.vmult(jetAxis, jetAxis);
+      const thrust = 115 * dt;
+      p.body.velocity.x += jetAxis.x * thrust + Math.sin(elapsedTime * 17 + p.body.id) * 14 * dt;
+      p.body.velocity.y += Math.max(0.18, jetAxis.y * 0.65) * thrust;
+      p.body.velocity.z += jetAxis.z * thrust + Math.cos(elapsedTime * 19 + p.body.id) * 14 * dt;
+      const spd = p.body.velocity.length();
+      if (spd > 26) {
+        const s = 26 / spd;
+        p.body.velocity.scale(s, p.body.velocity);
+      }
+      p.body.angularVelocity.x += Math.sin(elapsedTime * 14 + p.body.id) * 10 * dt;
+      p.body.angularVelocity.z += Math.cos(elapsedTime * 16 + p.body.id) * 10 * dt;
+
+      p.foamTimer -= dt;
+      if (p.foamTimer <= 0) {
+        p.foamTimer = isMobile ? 0.08 : 0.05;
+        spawnBurst(p.body.position, 0xf5f9ff, 2, 3.2, 0.72);
+      }
+    }
+
     const dx = p.body.position.x - refPos.x;
     const dz = p.body.position.z - refPos.z;
     const distSq = dx * dx + dz * dz;
     const shouldShow = (p === grabbedObj) || (distSq <= CULL_DIST_SQ);
     if (p.mesh.visible !== shouldShow) p.mesh.visible = shouldShow;
-    if (distSq > SLEEP_DIST_SQ && p !== grabbedObj) {
+    if (distSq > SLEEP_DIST_SQ && p !== grabbedObj && !(p.isExtinguisher && p.jetTimer > 0)) {
       if (p.body.sleepState !== CANNON.Body.SLEEPING) p.body.sleep();
       continue;
     }
