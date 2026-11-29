@@ -1024,19 +1024,72 @@ function getMinTerrainHeightInRadius(x, z, r = 0.5) {
 // 1. ОТКРЫТЫЙ МИР 500x500: 5 ТЕМАТИЧЕСКИХ БИОМОВ + ПУЛ КОЛЛАЙДЕРОВ ДЕРЕВЬЕВ
 // ----------------------------------------------------------------------------
 const trampolines = [];
-const coveredCarColliders = []; // Точные Box3/OBB коллайдеры машин под тентом (упор в тент + стояние на крыше)
+const coveredCarColliders = []; // Единый реестр Box3/OBB коллайдеров (машины под тентом, стены, контейнеры, башни, опоры)
+
+function removeStaticOBBCollider(entry) {
+  if (!entry) return;
+  const idx = coveredCarColliders.indexOf(entry);
+  if (idx >= 0) coveredCarColliders.splice(idx, 1);
+}
+
+// Создаёт статический CANNON.Body (mass: 0) по мировому THREE.Box3 любого меша/стены/опоры
+// и регистрирует его в OBB-коллайдерах, чтобы хряк гарантированно упирался и не проходил сквозь стены/объекты
+function addStaticBoxColliderFromMesh(mesh, { registerOBB = true, topTrim = 0, minHalf = 0.14 } = {}) {
+  if (!mesh) return null;
+  mesh.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(mesh);
+  if (box.isEmpty()) return null;
+  if (topTrim > 0) box.max.y = Math.max(box.min.y + 0.12, box.max.y - topTrim);
+
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+
+  const hx = Math.max(minHalf, size.x * 0.5);
+  const hy = Math.max(0.08, size.y * 0.5);
+  const hz = Math.max(minHalf, size.z * 0.5);
+
+  const body = new CANNON.Body({
+    mass: 0,
+    type: CANNON.Body.STATIC,
+    material: matWorld,
+    position: new CANNON.Vec3(center.x, center.y, center.z),
+  });
+  body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
+  body.collisionResponse = true;
+  body.updateBoundingRadius();
+  body.updateAABB();
+  world.addBody(body);
+
+  let obb = null;
+  if (registerOBB) {
+    obb = {
+      cx: center.x,
+      cz: center.z,
+      minY: center.y - hy,
+      maxY: center.y + hy,
+      hx,
+      hz,
+      cosY: 1,
+      sinY: 0,
+    };
+    coveredCarColliders.push(obb);
+  }
+  return { body, obb };
+}
 
 function resolveCoveredCarCollisions(body, radius, allowRoofStand = true) {
   let roofSupportY = null;
   if (coveredCarColliders.length === 0) return roofSupportY;
   const p = body.position;
-  const rHoriz = radius + 0.14;
+  const rHoriz = radius + 0.10;
 
   for (let i = 0; i < coveredCarColliders.length; i++) {
     const car = coveredCarColliders[i];
     const dx = p.x - car.cx;
     const dz = p.z - car.cz;
-    // Переход в локальные координаты повёрнутой машины (-yaw)
+    // Переход в локальные координаты повёрнутого объекта (-yaw)
     const lx = dx * car.cosY - dz * car.sinY;
     const lz = dx * car.sinY + dz * car.cosY;
 
@@ -1047,7 +1100,7 @@ function resolveCoveredCarCollisions(body, radius, allowRoofStand = true) {
     const footY = p.y - radius;
     if (p.y + radius <= car.minY || footY > car.maxY + 0.08) continue;
 
-    // Если хряк запрыгнул на крышу тента — твёрдо ставим его на крышу!
+    // Если хряк запрыгнул сверху (на крышу тента/контейнера/башни/стены) — твёрдо ставим его на поверхность!
     if (allowRoofStand && footY >= car.maxY - 0.42 && body.velocity.y <= 1.2 &&
         Math.abs(lx) <= car.hx + radius * 0.65 && Math.abs(lz) <= car.hz + radius * 0.65) {
       p.y = car.maxY + radius;
@@ -1056,7 +1109,7 @@ function resolveCoveredCarCollisions(body, radius, allowRoofStand = true) {
       continue;
     }
 
-    // Боковое/фронтальное столкновение — жёстко выталкиваем наружу и гасим скорость вглубь тента
+    // Боковое/фронтальное столкновение — жёстко выталкиваем наружу и гасим скорость вглубь объекта
     const penX = limX - Math.abs(lx);
     const penZ = limZ - Math.abs(lz);
     let newLx = lx;
@@ -1267,27 +1320,42 @@ function placeKenneyModel({
       }
     });
 
-    // Удаляем процедурный fallback (визуал + физику)
+    // Удаляем процедурный fallback (визуал + физику + OBB)
     if (fallback) {
       if (fallback.mesh) scene.remove(fallback.mesh);
       if (fallback.body) world.removeBody(fallback.body);
+      if (fallback.obb) removeStaticOBBCollider(fallback.obb);
     }
 
     scene.add(holder);
 
-    // Точный статический физический коллайдер CANNON.Box под реальные размеры .glb
+    // Точный статический физический коллайдер CANNON.Box + OBB под реальные размеры .glb
+    const hx = Math.max(0.45, finalSize.x / 2);
+    const hy = Math.max(0.45, finalSize.y / 2);
+    const hz = Math.max(0.45, finalSize.z / 2);
     const body = new CANNON.Body({
       mass: 0,
+      type: CANNON.Body.STATIC,
       material: matWorld,
-      position: new CANNON.Vec3(x, worldYBase + finalSize.y / 2, z),
+      position: new CANNON.Vec3(x, worldYBase + hy, z),
     });
     body.quaternion.setFromEuler(0, yaw, 0);
-    body.addShape(new CANNON.Box(new CANNON.Vec3(
-      Math.max(0.4, finalSize.x / 2),
-      Math.max(0.4, finalSize.y / 2),
-      Math.max(0.4, finalSize.z / 2)
-    )));
+    body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
+    body.collisionResponse = true;
+    body.updateBoundingRadius();
+    body.updateAABB();
     world.addBody(body);
+
+    coveredCarColliders.push({
+      cx: x,
+      cz: z,
+      minY: worldYBase,
+      maxY: worldYBase + finalSize.y,
+      hx,
+      hz,
+      cosY: Math.cos(yaw),
+      sinY: Math.sin(yaw),
+    });
 
     if (onLoaded) onLoaded(holder, finalSize, body);
   });
@@ -1431,7 +1499,61 @@ function loadPBRMaterial(prefix, repeatX, repeatY, options = {}) {
   return mat;
 }
 
-// Набор реалистичных кэшированных PBR-материалов для домов, крыш, заборов, башни, мельницы и контейнеров
+/**
+ * Загружает и кэширует материал с одиночной диффузной текстурой ./textures/<filename>
+ * (без тёмных aoMap/metalnessMap; на мобильных автоматически используется MeshLambertMaterial).
+ */
+function loadDiffuseMaterial(filename, repeatX = 1, repeatY = 1, options = {}) {
+  const {
+    fallbackMap = null,
+    roughness = 0.80,
+    metalness = 0.02,
+    envMapIntensity = 1.0,
+    polygonOffset = false,
+    polygonOffsetFactor = 0,
+    polygonOffsetUnits = 0,
+    color = 0xffffff,
+    side = THREE.FrontSide,
+  } = options;
+
+  const key = `diff|${filename}|${repeatX}x${repeatY}|${roughness}|${metalness}|${envMapIntensity}|${polygonOffset}:${polygonOffsetFactor}:${polygonOffsetUnits}|${color}|${side}`;
+  if (pbrMaterialCache.has(key)) return pbrMaterialCache.get(key);
+
+  const mat = isMobile
+    ? new THREE.MeshLambertMaterial({
+        color,
+        map: fallbackMap || null,
+        polygonOffset,
+        polygonOffsetFactor,
+        polygonOffsetUnits,
+        side,
+      })
+    : new THREE.MeshStandardMaterial({
+        color,
+        map: fallbackMap || null,
+        roughness,
+        metalness,
+        envMapIntensity,
+        polygonOffset,
+        polygonOffsetFactor,
+        polygonOffsetUnits,
+        side,
+      });
+  pbrMaterialCache.set(key, mat);
+
+  loadCachedRawTexture(`${TEXTURE_DIR}${filename}`).then((rawColor) => {
+    if (!rawColor) return;
+    const cTex = configurePBRTexture(rawColor, repeatX, repeatY, true);
+    if (cTex) {
+      mat.map = cTex;
+      mat.needsUpdate = true;
+    }
+  });
+
+  return mat;
+}
+
+// Набор реалистичных кэшированных PBR-материалов для домов, крыш, заборов, башни, мельницы, силосов и контейнеров
 let worldPBRCache = null;
 function getWorldPBRMaterials() {
   if (worldPBRCache) return worldPBRCache;
@@ -1452,21 +1574,34 @@ function getWorldPBRMaterials() {
       useRoughness: true,
       normalScale: 0.72,
     }),
-    // Светло-бежевая тёплая штукатурка стен домов (DoubleSide)
-    plasterLight: loadPBRMaterial('Concrete042C_1K-JPG', 1.8, 1.8, {
+    // Светлая штукатурка стен домов в деревне (./textures/plastered_wall_02_diff_1k.jpg, DoubleSide)
+    plasterLight: loadDiffuseMaterial('plastered_wall_02_diff_1k.jpg', 1.8, 1.8, {
       fallbackMap: texPlaza,
-      fallbackRoughness: 0.74,
-      roughness: 0.74,
-      metalness: 0.04,
-      envMapIntensity: 1.4,
+      roughness: 0.76,
+      metalness: 0.02,
+      envMapIntensity: 1.15,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
-      color: 0xfff0d2,
+      color: 0xfff4df,
       side: THREE.DoubleSide,
-      useNormal: true,
-      useRoughness: true,
-      normalScale: 0.34,
+    }),
+    // Волнистый металл для стен силоса/резервуара (./textures/corrugated_iron_03_diff_1k.jpg, светло-серебристый 0xdce3ea)
+    siloWall: loadDiffuseMaterial('corrugated_iron_03_diff_1k.jpg', 3.0, 2.2, {
+      fallbackMap: texConcrete,
+      roughness: 0.42,
+      metalness: 0.28,
+      envMapIntensity: 1.2,
+      color: 0xdce3ea,
+      side: THREE.DoubleSide,
+    }),
+    // Яркая красная конусная крыша силоса/башни (color: 0xc83e3b)
+    siloRoof: makeLightMat({
+      color: 0xc83e3b,
+      roughness: 0.48,
+      metalness: 0.12,
+      envMapIntensity: 1.1,
+      side: THREE.DoubleSide,
     }),
     // Светлое тёплое дерево для стен домов (Planks039, DoubleSide)
     woodLight: loadPBRMaterial('Planks039_1K-JPG', 2.0, 2.0, {
@@ -1641,16 +1776,13 @@ function getWorldPBRMaterials() {
       polygonOffsetUnits: -1,
     }),
     metalContainer(tintHex = 0xffffff) {
-      return loadPBRMaterial('Metal041B_1K-JPG', 2, 2, {
+      return loadDiffuseMaterial('corrugated_iron_03_diff_1k.jpg', 2.4, 1.8, {
         fallbackMap: texConcrete,
-        fallbackRoughness: 0.55,
-        roughness: 0.52,
-        metalness: 0.92,
-        useNormal: true,
-        useRoughness: true,
-        useMetalness: true,
-        normalScale: 0.68,
+        roughness: 0.48,
+        metalness: 0.22,
+        envMapIntensity: 1.1,
         color: tintHex,
+        side: THREE.DoubleSide,
       });
     },
   };
@@ -2252,10 +2384,106 @@ function applyPBRToKenneyModel(innerRoot, finalSize, style, tintHex = 0xffffff) 
   });
   if (meshes.length === 0) return;
 
-  if (style === 'water-tower') {
+  if (style === 'silo' || style === 'water-tower') {
+    const wallMat = pbr.siloWall;
+    const roofMat = pbr.siloRoof;
+    const roofMinY = finalSize.y * (style === 'water-tower' ? 0.72 : 0.64);
+
+    // Если силос/башня пришли одним слитым мешем — делим треугольники на стены и красную конусную крышу!
+    if (meshes.length === 1 && !Array.isArray(meshes[0].material)) {
+      const m = meshes[0];
+      deduplicateBuildingGeometry(m, invRoot);
+      let geo = m.geometry;
+      if (geo.index) {
+        geo = geo.toNonIndexed();
+        m.geometry = geo;
+      }
+      geo.deleteAttribute('tangent');
+      if (!geo.attributes.normal) geo.computeVertexNormals();
+
+      const posAttr = geo.attributes.position;
+      const normAttr = geo.attributes.normal;
+      const relMat = new THREE.Matrix4().multiplyMatrices(invRoot, m.matrixWorld);
+      const normMat = new THREE.Matrix3().getNormalMatrix(relMat);
+      const vCount = posAttr.count;
+      const triCount = Math.floor(vCount / 3);
+      const wallTris = [];
+      const roofTris = [];
+      const p0 = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3();
+      const n0 = new THREE.Vector3(), n1 = new THREE.Vector3(), n2 = new THREE.Vector3();
+
+      for (let t = 0; t < triCount; t++) {
+        const i0 = t * 3, i1 = i0 + 1, i2 = i0 + 2;
+        p0.fromBufferAttribute(posAttr, i0).applyMatrix4(relMat);
+        p1.fromBufferAttribute(posAttr, i1).applyMatrix4(relMat);
+        p2.fromBufferAttribute(posAttr, i2).applyMatrix4(relMat);
+        n0.fromBufferAttribute(normAttr, i0).applyMatrix3(normMat).normalize();
+        n1.fromBufferAttribute(normAttr, i1).applyMatrix3(normMat).normalize();
+        n2.fromBufferAttribute(normAttr, i2).applyMatrix3(normMat).normalize();
+        const avgY = (p0.y + p1.y + p2.y) / 3;
+        const avgNy = (n0.y + n1.y + n2.y) / 3;
+        if (avgY > roofMinY && avgNy > 0.25) roofTris.push(t);
+        else wallTris.push(t);
+      }
+
+      const newPos = new Float32Array(vCount * 3);
+      const newNorm = new Float32Array(vCount * 3);
+      const newUv = new Float32Array(vCount * 2);
+      const pTmp = new THREE.Vector3();
+      let cursor = 0;
+      geo.clearGroups();
+      const invH = 1.0 / Math.max(1.0, finalSize.y * 0.45);
+      const buckets = [wallTris, roofTris];
+
+      for (let matIdx = 0; matIdx < buckets.length; matIdx++) {
+        const list = buckets[matIdx];
+        if (list.length === 0) continue;
+        for (let k = 0; k < list.length; k++) {
+          const srcT = list[k];
+          for (let c = 0; c < 3; c++) {
+            const sIdx = srcT * 3 + c;
+            const dIdx = cursor + k * 3 + c;
+            const vx = posAttr.getX(sIdx), vy = posAttr.getY(sIdx), vz = posAttr.getZ(sIdx);
+            newPos[dIdx * 3] = vx; newPos[dIdx * 3 + 1] = vy; newPos[dIdx * 3 + 2] = vz;
+            newNorm[dIdx * 3] = normAttr.getX(sIdx);
+            newNorm[dIdx * 3 + 1] = normAttr.getY(sIdx);
+            newNorm[dIdx * 3 + 2] = normAttr.getZ(sIdx);
+            pTmp.set(vx, vy, vz).applyMatrix4(relMat);
+            const ang = Math.atan2(pTmp.z, pTmp.x);
+            newUv[dIdx * 2] = (ang / (Math.PI * 2) + 0.5) * 4.0;
+            newUv[dIdx * 2 + 1] = pTmp.y * invH;
+          }
+        }
+        geo.addGroup(cursor, list.length * 3, matIdx);
+        cursor += list.length * 3;
+      }
+
+      geo.setAttribute('position', new THREE.BufferAttribute(newPos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(newNorm, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(newUv, 2));
+      geo.deleteAttribute('tangent');
+      geo.deleteAttribute('color');
+      geo.attributes.position.needsUpdate = true;
+      geo.attributes.normal.needsUpdate = true;
+      geo.attributes.uv.needsUpdate = true;
+      m.material = [wallMat, roofMat];
+      return;
+    }
+
     for (const m of meshes) {
-      applyWorldBoxUVs(m, invRoot, 5.0);
-      m.material = pbr.concreteTower;
+      applyWorldBoxUVs(m, invRoot, 3.2);
+      const nameStr = `${m.name || ''} ${(m.material && m.material.name) || ''}`.toLowerCase();
+      const relMat = new THREE.Matrix4().multiplyMatrices(invRoot, m.matrixWorld);
+      const mBox = new THREE.Box3();
+      const posAttr = m.geometry.attributes.position;
+      const pTmp = new THREE.Vector3();
+      const step = Math.max(1, Math.floor(posAttr.count / 80));
+      for (let i = 0; i < posAttr.count; i += step) {
+        pTmp.fromBufferAttribute(posAttr, i).applyMatrix4(relMat);
+        mBox.expandByPoint(pTmp);
+      }
+      const isRoofMesh = /roof|cap|cone|dome|top/.test(nameStr) || mBox.min.y > roofMinY;
+      m.material = isRoofMesh ? roofMat : wallMat;
     }
     return;
   }
@@ -3043,24 +3271,28 @@ function buildWorld() {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     const pbrMats = getWorldPBRMaterials();
-    const concreteMat = pbrMats.concreteTower;
+    const wallMat = pbrMats.siloWall;
+    const roofMat = pbrMats.siloRoof;
     for (const sx of [-2.1, 2.1]) {
       for (const sz of [-2.1, 2.1]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 10.5, 8), concreteMat);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 10.5, 8), wallMat);
         leg.position.set(sx, 5.25, sz); leg.castShadow = true; leg.receiveShadow = true;
         g.add(leg);
       }
     }
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 4.2, 14), concreteMat);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 4.2, 14), wallMat);
     tank.position.y = 12.2; tank.castShadow = true; tank.receiveShadow = true;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(3.6, 2.2, 14), concreteMat);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(3.6, 2.2, 14), roofMat);
     cap.position.y = 15.2; cap.castShadow = true;
     g.add(tank, cap);
     scene.add(g);
-    const body = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(x, 8.0, z) });
+    const body = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(x, 8.0, z) });
     body.addShape(new CANNON.Box(new CANNON.Vec3(3.0, 8.0, 3.0)));
+    body.updateBoundingRadius(); body.updateAABB();
     world.addBody(body);
-    return { mesh: g, body };
+    const obb = { cx: x, cz: z, minY: 0, maxY: 16.0, hx: 3.0, hz: 3.0, cosY: 1, sinY: 0 };
+    coveredCarColliders.push(obb);
+    return { mesh: g, body, obb };
   }
 
   function createFallbackContainer(x, z, yaw, colorHex = 0xd94b38, yBase = 0) {
@@ -3069,28 +3301,35 @@ function buildWorld() {
     m.position.set(x, yBase + 1.45, z); m.rotation.y = yaw;
     m.castShadow = false; m.receiveShadow = true;
     scene.add(m);
-    const body = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(x, yBase + 1.45, z) });
+    const body = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(x, yBase + 1.45, z) });
     body.quaternion.setFromEuler(0, yaw, 0);
     body.addShape(new CANNON.Box(new CANNON.Vec3(1.5, 1.45, 3.8)));
+    body.updateBoundingRadius(); body.updateAABB();
     world.addBody(body);
-    return { mesh: m, body };
+    const obb = { cx: x, cz: z, minY: yBase, maxY: yBase + 2.9, hx: 1.5, hz: 3.8, cosY: Math.cos(yaw), sinY: Math.sin(yaw) };
+    coveredCarColliders.push(obb);
+    return { mesh: m, body, obb };
   }
 
   function createFallbackTank(x, z, yaw = 0) {
     noTreeZones.push({ x, z, r: 6.0 });
+    const pbrMats = getWorldPBRMaterials();
     const g = new THREE.Group();
     g.position.set(x, 0, z); g.rotation.y = yaw;
-    const bodyMesh = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 6.2, 16), stdMat(0xb8c2cc, 0.35, 0.55));
-    bodyMesh.position.y = 3.1; bodyMesh.castShadow = false; bodyMesh.receiveShadow = true;
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(2.3, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), stdMat(0xd97a26, 0.45, 0.3));
-    dome.position.y = 6.2; dome.castShadow = false; dome.receiveShadow = true;
-    g.add(bodyMesh, dome);
+    const bodyMesh = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 5.2, 16), pbrMats.siloWall);
+    bodyMesh.position.y = 2.6; bodyMesh.castShadow = false; bodyMesh.receiveShadow = true;
+    const coneRoof = new THREE.Mesh(new THREE.ConeGeometry(2.6, 2.1, 16), pbrMats.siloRoof);
+    coneRoof.position.y = 6.2; coneRoof.castShadow = false; coneRoof.receiveShadow = true;
+    g.add(bodyMesh, coneRoof);
     scene.add(g);
-    const body = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(x, 3.4, z) });
+    const body = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(x, 3.4, z) });
     body.quaternion.setFromEuler(0, yaw, 0);
     body.addShape(new CANNON.Box(new CANNON.Vec3(2.3, 3.4, 2.3)));
+    body.updateBoundingRadius(); body.updateAABB();
     world.addBody(body);
-    return { mesh: g, body };
+    const obb = { cx: x, cz: z, minY: 0, maxY: 6.8, hx: 2.3, hz: 2.3, cosY: Math.cos(yaw), sinY: Math.sin(yaw) };
+    coveredCarColliders.push(obb);
+    return { mesh: g, body, obb };
   }
 
   // Реалистичные PBR-материалы для батутов и скейт-парка (кэшируются 1 раз)
@@ -3115,46 +3354,56 @@ function buildWorld() {
     useMetalness: true,
     normalScale: 0.62,
   });
-  const skateRampConcreteMat = loadPBRMaterial('Concrete042C_1K-JPG', 2, 3, {
+  // Светлый чистый бетон для скейт-парка и рамп (./textures/concrete_wall_008_diff_1k.jpg, color: 0xd8dce0)
+  const skateRampConcreteMat = loadDiffuseMaterial('concrete_wall_008_diff_1k.jpg', 2, 3, {
     fallbackMap: texConcrete,
-    fallbackRoughness: 0.82,
-    roughness: 0.80,
-    metalness: 0.05,
-    envMapIntensity: 1.25,
-    useNormal: true,
-    useRoughness: true,
-    normalScale: 0.68,
+    roughness: 0.76,
+    metalness: 0.02,
+    envMapIntensity: 1.1,
+    color: 0xd8dce0,
   });
-  const skateRailMetalMat = loadPBRMaterial('Metal041B_1K-JPG', 3, 1, {
-    fallbackMap: texConcrete,
-    fallbackRoughness: 0.42,
+  // Светлое дерево для бортиков и перил скейт-парка (Planks039, color: 0xdba972, без тёмных aoMap/metalnessMap)
+  const skateWoodRailMat = loadPBRMaterial('Planks039_1K-JPG', 3, 1, {
+    fallbackMap: texCrate,
+    fallbackRoughness: 0.78,
+    roughness: 0.78,
+    metalness: 0.0,
+    color: 0xdba972,
+    useNormal: false,
+    useRoughness: false,
+    useMetalness: false,
+  });
+  // Яркий окрашенный металл для перил и бортиков (синий 0x3b82f6 и янтарный 0xf59e0b, без тёмных aoMap/metalnessMap)
+  const skateMetalBlueMat = makeLightMat({
+    color: 0x3b82f6,
     roughness: 0.36,
-    metalness: 0.92,
-    envMapIntensity: 1.45,
-    useNormal: true,
-    useRoughness: true,
-    useMetalness: true,
-    normalScale: 0.65,
+    metalness: 0.22,
+    envMapIntensity: 1.1,
   });
+  const skateMetalAmberMat = makeLightMat({
+    color: 0xf59e0b,
+    roughness: 0.36,
+    metalness: 0.22,
+    envMapIntensity: 1.1,
+  });
+  const skateRailMetalMat = skateMetalBlueMat;
 
   const rampWoodMat = loadPBRMaterial('Planks039_1K-JPG', 2, 3, {
     fallbackMap: texCrate,
-    fallbackRoughness: 0.84,
-    roughness: 0.84,
-    metalness: 0.03,
-    useNormal: true,
-    useRoughness: true,
-    normalScale: 0.68,
+    fallbackRoughness: 0.80,
+    roughness: 0.80,
+    metalness: 0.0,
+    color: 0xdba972,
+    useNormal: false,
+    useRoughness: false,
+    useMetalness: false,
   });
-  const rampBaseConcreteMat = loadPBRMaterial('Concrete042C_1K-JPG', 1, 1, {
+  const rampBaseConcreteMat = loadDiffuseMaterial('concrete_wall_008_diff_1k.jpg', 1, 1, {
     fallbackMap: texConcrete,
-    fallbackRoughness: 0.84,
-    roughness: 0.84,
-    metalness: 0.04,
-    envMapIntensity: 1.15,
-    useNormal: true,
-    useRoughness: true,
-    normalScale: 0.65,
+    roughness: 0.78,
+    metalness: 0.02,
+    envMapIntensity: 1.05,
+    color: 0xd8dce0,
   });
 
   function createTrampoline(x, z, radius = 2.6, power = 23.5, yBase = 0, onWater = false) {
@@ -3204,22 +3453,32 @@ function buildWorld() {
     rg.rotation.y = yaw;
 
     const useWoodDeck = (surfaceKind === 'wood');
+    const isSkateStyle = (surfaceKind === 'skate');
     const deckMat = useWoodDeck ? rampWoodMat : skateRampConcreteMat;
     const deck = new THREE.Mesh(new THREE.BoxGeometry(width, thickness, length), deckMat);
     deck.position.y = cy; deck.rotation.x = angle;
     deck.castShadow = false; deck.receiveShadow = true;
     rg.add(deck);
 
-    // Металлические бортики (Metal041B) с обеих сторон каждой рампы/трамплина
-    for (const sx of [-width / 2 - 0.11, width / 2 + 0.11]) {
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.62, length), skateRailMetalMat);
+    // Бортики и перила: светлое дерево (Planks039 0xdba972) + яркие металлические трубы (0x3b82f6 и 0xf59e0b)
+    const curbMat = isSkateStyle ? skateWoodRailMat : skateWoodRailMat;
+    [-1, 1].forEach((sideSign) => {
+      const sx = sideSign * (width / 2 + 0.11);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.62, length), curbMat);
       curb.position.set(sx, cy + 0.22, 0);
       curb.rotation.x = angle;
       curb.castShadow = false; curb.receiveShadow = true;
       rg.add(curb);
-    }
 
-    // Массивное бетонное основание-клин (Concrete042C), уходящее прямо в землю на 0.55м ниже рельефа
+      const railMat = sideSign < 0 ? skateMetalBlueMat : skateMetalAmberMat;
+      const topRail = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, length + 0.08, 8), railMat);
+      topRail.rotation.x = Math.PI / 2 + angle;
+      topRail.position.set(sx, cy + 0.56, 0);
+      topRail.castShadow = false; topRail.receiveShadow = true;
+      rg.add(topRail);
+    });
+
+    // Массивное светлое бетонное основание-клин (concrete_wall_008), уходящее прямо в землю на 0.55м ниже рельефа
     const zLow = (length / 2) * Math.cos(angle);
     const zHigh = -(length / 2) * Math.cos(angle);
     const yLowTop = cy - (length / 2) * Math.sin(angle) + 0.08;
@@ -3251,10 +3510,47 @@ function buildWorld() {
 
     scene.add(rg);
 
+    // Физика рампы: наклонное полотно + твёрдые физические борта с обеих сторон
     const qFinal = new CANNON.Quaternion().setFromEuler(0, yaw, 0).mult(new CANNON.Quaternion().setFromEuler(angle, 0, 0));
-    const body = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(x, cy, z), quaternion: qFinal });
+    const body = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(x, cy, z), quaternion: qFinal });
     body.addShape(new CANNON.Box(new CANNON.Vec3(width / 2, thickness / 2, length / 2)));
+    body.addShape(new CANNON.Box(new CANNON.Vec3(0.14, 0.36, length / 2)), new CANNON.Vec3(-width / 2 - 0.11, 0.24, 0));
+    body.addShape(new CANNON.Box(new CANNON.Vec3(0.14, 0.36, length / 2)), new CANNON.Vec3( width / 2 + 0.11, 0.24, 0));
+    body.updateBoundingRadius();
+    body.updateAABB();
     world.addBody(body);
+
+    // Твёрдые ступенчатые блоки под бетонным основанием рампы (строго ниже полотна),
+    // чтобы хряк не мог зайти внутрь рампы сбоку или сзади!
+    const cosYaw = Math.cos(yaw);
+    const sinYaw = Math.sin(yaw);
+    const stepCount = 3;
+    const spanZ = zLow - zHigh;
+    const sliceLen = spanZ / stepCount;
+    for (let s = 0; s < stepCount; s++) {
+      const zA = zHigh + s * sliceLen;
+      const zB = zA + sliceLen;
+      const zMid = (zA + zB) * 0.5;
+      // Высота нижнего края наклонного полотна в точке zB (минимальная на этом срезе)
+      const fracB = (zLow - zB) / Math.max(0.01, spanZ);
+      const topY = yLowTop + fracB * (yHighTop - yLowTop) - 0.26;
+      const blockH = topY - yFloor;
+      if (blockH < 0.45) continue;
+      const wx = x + zMid * sinYaw;
+      const wz = z + zMid * cosYaw;
+      const wy = yFloor + blockH * 0.5;
+      const underBody = new CANNON.Body({
+        mass: 0,
+        type: CANNON.Body.STATIC,
+        material: matWorld,
+        position: new CANNON.Vec3(wx, wy, wz),
+      });
+      underBody.quaternion.setFromEuler(0, yaw, 0);
+      underBody.addShape(new CANNON.Box(new CANNON.Vec3(baseWidth * 0.5, blockH * 0.5, sliceLen * 0.5)));
+      underBody.updateBoundingRadius();
+      underBody.updateAABB();
+      world.addBody(underBody);
+    }
   }
 
   const wallPlasterWarm  = makePlasterWallTex('#ffe5a8', '#d9b56c');
@@ -3323,7 +3619,7 @@ function buildWorld() {
     fallbackBuilder: () => createFallbackContainer(14, -14.5, Math.PI / 2, 0xf0c2b8),
   });
 
-  // Цистерна рядом с взрывными бочками в центре
+  // Круглое здание-силос / резервуар на площади рядом со спавном (волнистый металл + красная конусная крыша)
   placeKenneyModel({
     filename: 'detail-tank-large.glb',
     x: -11.5,
@@ -3331,6 +3627,7 @@ function buildWorld() {
     yaw: 0.3,
     targetSize: 6.2,
     scaleMode: 'height',
+    pbrStyle: 'silo',
     fallbackBuilder: () => createFallbackTank(-11.5, 7.5, 0.3),
   });
 
@@ -3378,11 +3675,13 @@ function buildWorld() {
     towerBase.position.y = 0.0; towerBase.receiveShadow = true;
     tg.add(towerBase);
 
+    const towerPosts = [];
     for (const sx of [-2.3, 2.3]) {
       for (const sz of [-2.3, 2.3]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.46, deckH + 0.4, 0.46), towerWoodMat);
         post.position.set(sx, deckH / 2 - 0.2, sz); post.castShadow = true; post.receiveShadow = true;
         tg.add(post);
+        towerPosts.push(post);
       }
     }
     const deck = new THREE.Mesh(new THREE.BoxGeometry(deckW, 0.55, deckW), towerWoodMat);
@@ -3390,8 +3689,13 @@ function buildWorld() {
     tg.add(deck);
     scene.add(tg);
 
-    const deckBody = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(tx, deckH, tz) });
+    // Твёрдые статические CANNON.Body (mass: 0) по мировому Box3 для фундамента и всех 4 опор башни
+    addStaticBoxColliderFromMesh(towerBase);
+    for (const post of towerPosts) addStaticBoxColliderFromMesh(post);
+
+    const deckBody = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(tx, deckH, tz) });
     deckBody.addShape(new CANNON.Box(new CANNON.Vec3(deckW / 2, 0.28, deckW / 2)));
+    deckBody.updateBoundingRadius(); deckBody.updateAABB();
     world.addBody(deckBody);
 
     // Заездная деревянная лестница с металлическими бортиками и массивным бетонным основанием в землю
@@ -3432,10 +3736,26 @@ function buildWorld() {
     stairGroup.add(stairBase);
     scene.add(stairGroup);
 
-    const stairBody = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(tx, stairY, stairZ) });
+    const stairBody = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(tx, stairY, stairZ) });
     stairBody.quaternion.setFromEuler(-stairAng, 0, 0);
     stairBody.addShape(new CANNON.Box(new CANNON.Vec3(1.7, 0.225, stairLen / 2)));
+    stairBody.addShape(new CANNON.Box(new CANNON.Vec3(0.12, 0.34, stairLen / 2)), new CANNON.Vec3(-1.8, 0.28, 0));
+    stairBody.addShape(new CANNON.Box(new CANNON.Vec3(0.12, 0.34, stairLen / 2)), new CANNON.Vec3( 1.8, 0.28, 0));
+    stairBody.updateBoundingRadius(); stairBody.updateAABB();
     world.addBody(stairBody);
+
+    // Ступенчатые твёрдые блоки под бетонным основанием лестницы (строго ниже ступеней)
+    for (let s = 0; s < 3; s++) {
+      const z0 = -stHalfZ + (s / 3) * (stHalfZ * 2);
+      const z1 = -stHalfZ + ((s + 1) / 3) * (stHalfZ * 2);
+      const topY = 0.05 + (s / 3) * (deckH - 0.40) - 0.35;
+      const bh = topY + 0.5;
+      if (bh < 0.45) continue;
+      const sb = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(tx, -0.5 + bh * 0.5, stairZ + (z0 + z1) * 0.5) });
+      sb.addShape(new CANNON.Box(new CANNON.Vec3(1.65, bh * 0.5, (z1 - z0) * 0.5)));
+      sb.updateBoundingRadius(); sb.updateAABB();
+      world.addBody(sb);
+    }
 
     // Бетонная горка-спуск с металлическими бортиками (Metal041B) и монолитным бетонным основанием
     const slideLen = 21.5, slideW = 3.5, slideAng = Math.asin((deckH - 0.35) / slideLen);
@@ -3473,12 +3793,26 @@ function buildWorld() {
     slideBase.receiveShadow = true;
     scene.add(slideBase);
 
-    const slideBody = new CANNON.Body({ mass: 0, material: matSlide, position: new CANNON.Vec3(slideX, slideY, tz) });
+    const slideBody = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matSlide, position: new CANNON.Vec3(slideX, slideY, tz) });
     slideBody.quaternion.setFromEuler(0, 0, -slideAng);
     slideBody.addShape(new CANNON.Box(new CANNON.Vec3(slideLen / 2, 0.18, slideW / 2)));
     slideBody.addShape(new CANNON.Box(new CANNON.Vec3(slideLen / 2, 0.52, 0.15)), new CANNON.Vec3(0, 0.45, -slideW / 2 - 0.1));
     slideBody.addShape(new CANNON.Box(new CANNON.Vec3(slideLen / 2, 0.52, 0.15)), new CANNON.Vec3(0, 0.45,  slideW / 2 + 0.1));
+    slideBody.updateBoundingRadius(); slideBody.updateAABB();
     world.addBody(slideBody);
+
+    // Ступенчатые твёрдые блоки под бетонным основанием горки (чтобы нельзя было пройти внутрь сбоку)
+    for (let s = 0; s < 3; s++) {
+      const x0 = -slHalfX + (s / 3) * (slHalfX * 2);
+      const x1 = -slHalfX + ((s + 1) / 3) * (slHalfX * 2);
+      const topY = (deckH - 0.25) - ((s + 1) / 3) * (deckH - 0.50) - 0.35;
+      const bh = topY + 0.5;
+      if (bh < 0.45) continue;
+      const sb = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matWorld, position: new CANNON.Vec3(slideX + (x0 + x1) * 0.5, -0.5 + bh * 0.5, tz) });
+      sb.addShape(new CANNON.Box(new CANNON.Vec3((x1 - x0) * 0.5, bh * 0.5, (slideW - 0.1) * 0.5)));
+      sb.updateBoundingRadius(); sb.updateAABB();
+      world.addBody(sb);
+    }
 
     slideZone = { xMin: tx + 2.2, xMax: slideX + slideLen * 0.46, zCenter: tz, halfW: slideW * 0.65 };
   })();
@@ -3507,6 +3841,7 @@ function buildWorld() {
     yaw: 0.2,
     targetSize: 7.5,
     scaleMode: 'height',
+    pbrStyle: 'silo',
     fallbackBuilder: () => createFallbackTank(-28, -156, 0.2),
   });
 
@@ -3698,6 +4033,7 @@ function buildWorld() {
     }
 
     // Вертикальные деревянные опоры каркаса (брус с текстурой Planks039_1K-JPG)
+    const scaffPoles = [];
     for (const px of [-4.7, 0, 4.7]) {
       for (const pz of [-3.2, 3.2]) {
         const pole = new THREE.Mesh(new THREE.BoxGeometry(0.32, 9.6, 0.32), pillarWoodMat);
@@ -3705,9 +4041,12 @@ function buildWorld() {
         pole.castShadow = false;
         pole.receiveShadow = true;
         sg.add(pole);
+        scaffPoles.push(pole);
       }
     }
     scene.add(sg);
+    addStaticBoxColliderFromMesh(foundation);
+    for (const pole of scaffPoles) addStaticBoxColliderFromMesh(pole);
 
     // Заездные трамплины на ярусы каркаса (доски Planks039 + бетонное основание)
     createRamp(136, -14, -Math.PI / 2, 4.6, 11.5, 0.37, 0, 'wood');
@@ -3761,6 +4100,7 @@ function buildWorld() {
     yaw: 0.25,
     targetSize: 6.8,
     scaleMode: 'height',
+    pbrStyle: 'silo',
     fallbackBuilder: () => createFallbackTank(132, -10.5, 0.25),
   });
   placeKenneyModel({
@@ -3770,6 +4110,7 @@ function buildWorld() {
     yaw: -0.4,
     targetSize: 6.8,
     scaleMode: 'height',
+    pbrStyle: 'silo',
     fallbackBuilder: () => createFallbackTank(142, 26.5, -0.4),
   });
 
@@ -4019,18 +4360,16 @@ function buildWorld() {
   })();
 
   // ==========================================================================
-  // БИОМ 5: ЗАПАД (-140, 0) — ХОЛМИСТЫЙ ЛЕС И СВИНСКИЙ СКЕЙТ-ПАРК
+  // БИОМ 5: ЗАПАД (-140, 0) — ХОЛМИСТЫЙ ЛЕС И СВЕТЛЫЙ ЯРКИЙ СКЕЙТ-ПАРК
   // ==========================================================================
   noTreeZones.push({ x: -140, z: 0, r: 44 });
-  const skateConcreteMat = loadPBRMaterial('Concrete042C_1K-JPG', 10, 9, {
+  // Светлый бетонный пол скейт-парка (./textures/concrete_wall_008_diff_1k.jpg, color: 0xd8dce0)
+  const skateConcreteMat = loadDiffuseMaterial('concrete_wall_008_diff_1k.jpg', 10, 9, {
     fallbackMap: texConcrete,
-    fallbackRoughness: 0.78,
-    roughness: 0.80,
-    metalness: 0.05,
-    envMapIntensity: 1.2,
-    useNormal: true,
-    useRoughness: true,
-    normalScale: 0.60,
+    roughness: 0.76,
+    metalness: 0.02,
+    envMapIntensity: 1.05,
+    color: 0xd8dce0,
   });
   const skatePad = new THREE.Mesh(
     new THREE.BoxGeometry(62, 0.08, 56),
@@ -4039,24 +4378,88 @@ function buildWorld() {
   skatePad.position.set(-140, 0.02, 0); skatePad.receiveShadow = true;
   scene.add(skatePad);
 
-  // Огромная свинская полутруба (Half-Pipe) из бетона Concrete042C с металлическими бортиками Metal041B
-  // и монолитными бетонными основаниями, уходящими в землю (2 батута под краями убраны!)
+  // Яркие оштукатуренные внешние стены скейт-парка (./textures/plastered_wall_02_diff_1k.jpg: голубой 0x8ecae6 и жёлтый 0xffd580)
+  const skateWallBlueMat = loadDiffuseMaterial('plastered_wall_02_diff_1k.jpg', 4.5, 1.8, {
+    fallbackMap: texPlaza,
+    roughness: 0.76,
+    metalness: 0.0,
+    color: 0x8ecae6,
+  });
+  const skateWallYellowMat = loadDiffuseMaterial('plastered_wall_02_diff_1k.jpg', 4.5, 1.8, {
+    fallbackMap: texPlaza,
+    roughness: 0.76,
+    metalness: 0.0,
+    color: 0xffd580,
+  });
+
+  // Внешние ограждающие стены по периметру скейт-парка (с твёрдыми коллайдерами CANNON.Body по Box3)
+  (function createSkatePerimeterWalls() {
+    const outerWalls = [
+      // Западная стена позади полутрубы (голубая штукатурка + деревянный верх + синий поручень)
+      { x: -169.0, z:   0.0, w: 0.7, h: 3.2, d: 26.0, mat: skateWallBlueMat, railMat: skateMetalBlueMat },
+      // Северная внешняя стена парка (жёлтая штукатурка + янтарный поручень)
+      { x: -138.0, z: -26.8, w: 22.0, h: 2.8, d: 0.7, mat: skateWallYellowMat, railMat: skateMetalAmberMat },
+      // Южная внешняя стена парка (голубая штукатурка + синий поручень)
+      { x: -138.0, z:  26.8, w: 22.0, h: 2.8, d: 0.7, mat: skateWallBlueMat, railMat: skateMetalBlueMat },
+    ];
+    for (const ow of outerWalls) {
+      const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(ow.w, ow.h, ow.d), ow.mat);
+      wallMesh.position.set(ow.x, ow.h * 0.5, ow.z);
+      wallMesh.castShadow = false; wallMesh.receiveShadow = true;
+      scene.add(wallMesh);
+      addStaticBoxColliderFromMesh(wallMesh);
+
+      // Верхний деревянный бортик (Planks039 0xdba972) и яркая металлическая труба-перила
+      const capMesh = new THREE.Mesh(new THREE.BoxGeometry(ow.w + 0.16, 0.22, ow.d + 0.16), skateWoodRailMat);
+      capMesh.position.set(ow.x, ow.h + 0.11, ow.z);
+      capMesh.castShadow = false; capMesh.receiveShadow = true;
+      scene.add(capMesh);
+
+      const isLongZ = ow.d > ow.w;
+      const pipeLen = isLongZ ? ow.d : ow.w;
+      const railPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, pipeLen, 8), ow.railMat);
+      if (isLongZ) railPipe.rotation.x = Math.PI / 2;
+      else railPipe.rotation.z = Math.PI / 2;
+      railPipe.position.set(ow.x, ow.h + 0.34, ow.z);
+      railPipe.castShadow = false;
+      scene.add(railPipe);
+    }
+  })();
+
+  // Огромная светлая свинская полутруба (Half-Pipe): светлый бетон concrete_wall_008,
+  // яркие оштукатуренные боковые стены (0x8ecae6 / 0xffd580), светлое дерево и синие/янтарные перила + полные коллизии!
   (function createHalfPipe() {
     const cx = -144, cz = 0;
     const width = 18;
     const segments = 10;
     const radius = 11.5;
     const deckMat = skateRampConcreteMat;
-    const railMat = skateRailMetalMat;
 
-    // Металлические бортики безопасности по краям полутрубы (Metal041B)
-    for (const sz of [-width / 2 - 0.3, width / 2 + 0.3]) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(22, 6.8, 0.4), railMat);
-      wall.position.set(cx, 3.4, cz + sz); wall.castShadow = false; wall.receiveShadow = true;
+    // Внешние боковые стены полутрубы (голубая и жёлтая штукатурка plastered_wall_02 + твёрдые коллайдеры!)
+    [
+      { sz: -width / 2 - 0.35, wallMat: skateWallBlueMat,   railMat: skateMetalBlueMat },
+      { sz:  width / 2 + 0.35, wallMat: skateWallYellowMat, railMat: skateMetalAmberMat },
+    ].forEach(({ sz, wallMat, railMat }) => {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(24.6, 6.8, 0.55), wallMat);
+      wall.position.set(cx, 3.4, cz + sz);
+      wall.castShadow = false; wall.receiveShadow = true;
       scene.add(wall);
-    }
+      addStaticBoxColliderFromMesh(wall);
 
-    // Бетонные сегменты дуги полутрубы + массивные бетонные опоры под ними до самой земли (y = -0.5)
+      // Светлый деревянный бортик и яркие металлические перила по верхнему краю стены
+      const topWood = new THREE.Mesh(new THREE.BoxGeometry(24.8, 0.24, 0.68), skateWoodRailMat);
+      topWood.position.set(cx, 6.92, cz + sz);
+      topWood.castShadow = false; topWood.receiveShadow = true;
+      scene.add(topWood);
+
+      const topPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 24.8, 8), railMat);
+      topPipe.rotation.z = Math.PI / 2;
+      topPipe.position.set(cx, 7.18, cz + sz);
+      topPipe.castShadow = false;
+      scene.add(topPipe);
+    });
+
+    // Светлые бетонные сегменты дуги полутрубы + монолитные опоры с коллайдерами под ними
     for (let i = 0; i < segments; i++) {
       const t = (i + 0.5) / segments; // 0..1
       const theta = (t - 0.5) * Math.PI * 0.86; // от -77° до +77°
@@ -4070,7 +4473,7 @@ function buildWorld() {
       m.castShadow = false; m.receiveShadow = true;
       scene.add(m);
 
-      // Массивный бетонный блок-подпорка под каждым приподнятым сегментом дуги (уходит в землю)
+      // Массивный бетонный блок-подпорка под каждым приподнятым сегментом дуги (уходит в землю + твёрдый коллайдер ниже дуги)
       if (py > 0.35) {
         const supportW = Math.max(1.2, segLen * Math.cos(theta) + 0.55);
         const supportH = py + 0.55;
@@ -4078,15 +4481,17 @@ function buildWorld() {
         support.position.set(px, supportH * 0.5 - 0.5, cz);
         support.receiveShadow = true;
         scene.add(support);
+        addStaticBoxColliderFromMesh(support, { registerOBB: false, topTrim: 0.36 });
       }
 
-      const b = new CANNON.Body({ mass: 0, material: matSlide, position: new CANNON.Vec3(px, py, cz) });
+      const b = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, material: matSlide, position: new CANNON.Vec3(px, py, cz) });
       b.quaternion.setFromEuler(0, 0, theta);
       b.addShape(new CANNON.Box(new CANNON.Vec3(segLen / 2, 0.22, width / 2)));
+      b.updateBoundingRadius(); b.updateAABB();
       world.addBody(b);
     }
 
-    // Монолитные бетонные платформы-площадки за краями полутрубы (Concrete042C, уходят в землю)
+    // Монолитные светлые бетонные платформы-площадки за краями полутрубы + яркие коупинги (синий 0x3b82f6 и янтарный 0xf59e0b)
     const rimX = radius * Math.sin(Math.PI * 0.43);
     const rimY = radius - radius * Math.cos(Math.PI * 0.43) + 0.22;
     for (const side of [-1, 1]) {
@@ -4095,17 +4500,11 @@ function buildWorld() {
       deckBlock.position.set(cx + side * (rimX + 1.25), deckBlockH * 0.5 - 0.5, cz);
       deckBlock.castShadow = false; deckBlock.receiveShadow = true;
       scene.add(deckBlock);
+      addStaticBoxColliderFromMesh(deckBlock);
 
-      const deckBody = new CANNON.Body({
-        mass: 0,
-        material: matWorld,
-        position: new CANNON.Vec3(cx + side * (rimX + 1.25), deckBlockH * 0.5 - 0.5, cz),
-      });
-      deckBody.addShape(new CANNON.Box(new CANNON.Vec3(1.3, deckBlockH * 0.5, width * 0.5)));
-      world.addBody(deckBody);
-
-      // Металлическая труба-коупинг на верхней кромке
-      const coping = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, width + 0.6, 12), railMat);
+      // Яркая окрашенная металлическая труба-коупинг на верхней кромке
+      const copingMat = side < 0 ? skateMetalBlueMat : skateMetalAmberMat;
+      const coping = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, width + 0.6, 12), copingMat);
       coping.rotation.x = Math.PI / 2;
       coping.position.set(cx + side * rimX, rimY + 0.12, cz);
       coping.castShadow = false; coping.receiveShadow = true;
@@ -4113,9 +4512,9 @@ function buildWorld() {
     }
   })();
 
-  // Крутые бетонные скейт-рампы с металлическими бортиками и монолитным бетонным основанием
-  createRamp(-136, -18,  Math.PI / 2, 6.0, 9.5, 0.40, 0, 'concrete');
-  createRamp(-136,  18, -Math.PI / 2, 6.0, 9.5, 0.40, 0, 'concrete');
+  // Светлые бетонные скейт-рампы с деревянными бортиками (Planks039) и яркими синими/янтарными перилами + полные коллизии
+  createRamp(-136, -18,  Math.PI / 2, 6.0, 9.5, 0.40, 0, 'skate');
+  createRamp(-136,  18, -Math.PI / 2, 6.0, 9.5, 0.40, 0, 'skate');
   placeKenneyModel({
     filename: 'shipping-container-a.glb',
     x: -124,
@@ -4124,8 +4523,8 @@ function buildWorld() {
     targetSize: 7.8,
     scaleMode: 'maxHoriz',
     pbrStyle: 'container',
-    pbrTint: 0xc4e0cc,
-    fallbackBuilder: () => createFallbackContainer(-124, 18, 0.25, 0xc4e0cc),
+    pbrTint: 0x8ecae6,
+    fallbackBuilder: () => createFallbackContainer(-124, 18, 0.25, 0x8ecae6),
   });
   createGlbHouse('building-h.glb', -164, -26, 1.2, 10.5, wallWoodMint, roofBrown, 9.4, 5.0, 7.8);
   createGlbHouse('building-q.glb', -164,  26, 2.0, 10.5, wallPlasterBlue, roofViolet, 9.4, 5.0, 7.8);
@@ -4813,10 +5212,10 @@ function loadNormalizedGltfTemplate(filename, targetSize = 1.0, scaleMode = 'hei
                 origM.needsUpdate = true;
                 return origM;
               }
-              // Ярко-зелёный материал кустов (на мобильных — лёгкий MeshLambertMaterial без лишних карт)
+              // Естественный травянисто-оливковый материал кустов (color: 0x52702c, гармонирует с травой)
               const hasSeparateAlpha = Boolean(origM.alphaMap);
               return makeLightMat({
-                color: 0x3da832,
+                color: 0x52702c,
                 map: null,
                 aoMap: null,
                 normalMap: null,
@@ -4827,9 +5226,9 @@ function loadNormalizedGltfTemplate(filename, targetSize = 1.0, scaleMode = 'hei
                 transparent: false,
                 depthWrite: true,
                 vertexColors: false,
-                roughness: 0.78,
+                roughness: 0.80,
                 metalness: 0.0,
-                envMapIntensity: 0.9,
+                envMapIntensity: 0.85,
                 side: THREE.DoubleSide,
               });
             });
@@ -4913,8 +5312,29 @@ function spawnStaticWorldModels() {
     if (!tpl) return;
     const grp = new THREE.Group();
     grp.name = 'static_rooibos_bushes';
+    // Лёгкая естественная вариация травянисто-оливковых оттенков вокруг 0x52702c (кэшированный пул материалов -> 0 потерь FPS)
+    const bushShades = [0x52702c, 0x5a7930, 0x4b6828, 0x5d7d34, 0x4e6c2a];
+    const shadeMatCache = new Map();
+    function getShadedBushMat(baseMat, shadeHex) {
+      const k = `${baseMat.uuid}|${shadeHex}`;
+      if (!shadeMatCache.has(k)) {
+        const clonedM = baseMat.clone();
+        clonedM.color.setHex(shadeHex);
+        clonedM.needsUpdate = true;
+        shadeMatCache.set(k, clonedM);
+      }
+      return shadeMatCache.get(k);
+    }
+
     BUSH_SPOTS.forEach(([bx, bz, bh], idx) => {
       const clone = tpl.template.clone(true);
+      const shadeHex = bushShades[idx % bushShades.length];
+      clone.traverse((o) => {
+        if (!o.isMesh || !o.material) return;
+        o.material = Array.isArray(o.material)
+          ? o.material.map((m) => getShadedBushMat(m, shadeHex))
+          : getShadedBushMat(o.material, shadeHex);
+      });
       clone.position.set(bx, getMinTerrainHeightInRadius(bx, bz, 0.55) - 0.12, bz);
       clone.rotation.y = (idx * 1.618) % (Math.PI * 2);
       const wScale = bh * (0.92 + (idx % 3) * 0.08);
