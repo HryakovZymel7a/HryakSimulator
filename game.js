@@ -726,44 +726,115 @@ function updateCombo(dt) {
 const particles = [];
 const particleGeo = new THREE.DodecahedronGeometry(0.18, 0);
 const splinterGeo = new THREE.BoxGeometry(0.38, 0.08, 0.12);
-// Мелкие полупрозрачные капли воды (в 3 раза меньше обычных частиц, opacity: 0.7)
-const waterDropGeo = new THREE.SphereGeometry(0.056, 6, 5);
+// Мелкие полупрозрачные белые капли воды (opacity: 0.55, размер 0.06) — вылетают веером только при прыжке в воду
+const waterDropGeo = new THREE.SphereGeometry(0.06, 6, 5);
 const waterDropMat = new THREE.MeshStandardMaterial({
-  color: 0xd8f4ff,
+  color: 0xffffff,
   roughness: 0.12,
-  metalness: 0.08,
+  metalness: 0.04,
   transparent: true,
-  opacity: 0.7,
+  opacity: 0.55,
   depthWrite: false,
 });
 
-function spawnWaterSplash(pos, count = 12, intensity = 1.0) {
-  const dropCount = isMobile ? Math.max(6, Math.round(count * 0.75)) : count;
+// Пул тонких полупрозрачных белых пенных колец на поверхности воды (0 лишних аллокаций -> стабильные 60 FPS)
+const foamRingGeo = new THREE.RingGeometry(0.32, 0.44, 24);
+foamRingGeo.rotateX(-Math.PI / 2);
+const FOAM_RING_POOL_SIZE = 16;
+const foamRings = [];
+let foamRingCursor = 0;
+
+function initFoamRingPool() {
+  if (foamRings.length > 0) return;
+  for (let i = 0; i < FOAM_RING_POOL_SIZE; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(foamRingGeo, mat);
+    mesh.visible = false;
+    mesh.renderOrder = 3;
+    scene.add(mesh);
+    foamRings.push({
+      mesh,
+      mat,
+      active: false,
+      life: 0,
+      maxLife: 1.0,
+      startScale: 0.6,
+      endScale: 2.6,
+      startOpacity: 0.52,
+    });
+  }
+}
+
+function spawnWaterFoamRing(x, z, startScale = 0.65, endScale = 2.6, life = 1.05, startOpacity = 0.52) {
+  initFoamRingPool();
+  const r = foamRings[foamRingCursor];
+  foamRingCursor = (foamRingCursor + 1) % FOAM_RING_POOL_SIZE;
+  r.active = true;
+  r.life = life;
+  r.maxLife = life;
+  r.startScale = startScale;
+  r.endScale = endScale;
+  r.startOpacity = startOpacity;
+  r.mesh.position.set(x, WATER_LEVEL + 0.028, z);
+  r.mesh.scale.setScalar(startScale);
+  r.mat.opacity = startOpacity;
+  r.mesh.visible = true;
+}
+
+function updateFoamRings(dt) {
+  for (let i = 0; i < foamRings.length; i++) {
+    const r = foamRings[i];
+    if (!r.active) continue;
+    r.life -= dt;
+    if (r.life <= 0) {
+      r.active = false;
+      r.mesh.visible = false;
+      continue;
+    }
+    const prog = 1 - (r.life / r.maxLife);
+    const ease = 1 - Math.pow(1 - prog, 2);
+    const sc = r.startScale + (r.endScale - r.startScale) * ease;
+    r.mesh.scale.setScalar(sc);
+    r.mat.opacity = r.startOpacity * Math.max(0, 1 - prog);
+  }
+}
+
+// Веер мелких полупрозрачных белых капель (вызывается только в момент всплеска при прыжке в воду)
+function spawnWaterSplash(pos, count = 16, intensity = 1.0) {
+  const dropCount = isMobile ? Math.max(10, Math.round(count * 0.78)) : count;
   for (let i = 0; i < dropCount; i++) {
     const m = new THREE.Mesh(waterDropGeo, waterDropMat);
-    const ang = Math.random() * Math.PI * 2;
-    const rOff = 0.15 + Math.random() * 0.45 * intensity;
+    // Равномерный круговой веер с лёгким разбросом
+    const ang = (i / dropCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+    const rOff = 0.14 + Math.random() * 0.32 * intensity;
     m.position.set(
       pos.x + Math.cos(ang) * rOff,
-      Math.max(0.20, pos.y + 0.12),
+      WATER_LEVEL + 0.08,
       pos.z + Math.sin(ang) * rOff
     );
-    const sc = (0.72 + Math.random() * 0.56) * Math.min(1.25, intensity);
+    const sc = (0.78 + Math.random() * 0.44) * Math.min(1.18, intensity);
     m.scale.set(sc * 0.85, sc * 1.15, sc * 0.85);
     scene.add(m);
-    const horizSpd = (1.4 + Math.random() * 2.8) * intensity;
-    const upSpd = (3.4 + Math.random() * 4.2) * intensity;
+    const horizSpd = (2.0 + Math.random() * 2.8) * intensity;
+    const upSpd = (3.8 + Math.random() * 3.8) * intensity;
     particles.push({
       mesh: m,
       vx: Math.cos(ang) * horizSpd,
       vy: upSpd,
       vz: Math.sin(ang) * horizSpd,
-      life: 0.52 + Math.random() * 0.36,
-      maxLife: 0.88,
+      life: 0.48 + Math.random() * 0.32,
+      maxLife: 0.80,
       baseScale: sc,
       isWaterDrop: true,
     });
   }
+  spawnWaterFoamRing(pos.x, pos.z, 0.75, 3.8 * Math.min(1.4, intensity), 1.15, 0.58);
 }
 
 function spawnBurst(pos, colorHex, count = 10, speed = 8, scaleMul = 1, isSplinter = false) {
@@ -811,6 +882,10 @@ function spawnExplosionFlash(pos) {
 // ----------------------------------------------------------------------------
 const TERRAIN_SIZE = WORLD_SIZE + 40; // 540x540 (покрывает всю долину и стыкуется с горами)
 const TERRAIN_SEGMENTS = 128;         // Сетка 128x128 сегментов (общая для рендера и CANNON.Heightfield)
+const LAKE_CENTER_X = 0;
+const LAKE_CENTER_Z = 156;
+const LAKE_RADIUS = 32;
+const WATER_LEVEL = 0.16;
 
 function terrainSmoothstep(edge0, edge1, x) {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -818,6 +893,13 @@ function terrainSmoothstep(edge0, edge1, x) {
 }
 
 function getTerrainHeight(x, z) {
+  // Чаша озера на Юге: у берега r = 32 -> 0 м, к центру r <= 20 -> -1.65 м (глубина > 0.7 м для плавания!)
+  const distLake = Math.hypot(x - LAKE_CENTER_X, z - LAKE_CENTER_Z);
+  if (distLake < LAKE_RADIUS) {
+    const depthT = terrainSmoothstep(LAKE_RADIUS, 20.0, distLake);
+    return -1.65 * depthT;
+  }
+
   let flatMask = 1.0;
 
   // 1. Магистральные дороги (крест 400м): ровное полотно + мягкие обочины
@@ -949,7 +1031,12 @@ let windmillBlades = null;
 let windmillHubWorld = new THREE.Vector3(16, 13.5, -152);
 let lakeMesh = null;
 let waterSplashCooldown = 0;
+let foamRingTimer = 0;
 let wasInLakeWater = false;
+let isSwimming = false;
+let swimJumpGrace = 0;
+let cachedPigWorldHeight = 1.55;
+let pigHeightMeasured = false;
 
 // Пул статических цилиндрических коллайдеров (активируются только в радиусе 30м!)
 const TREE_COLLIDER_POOL_SIZE = 28;
@@ -1267,49 +1354,65 @@ let worldPBRCache = null;
 function getWorldPBRMaterials() {
   if (worldPBRCache) return worldPBRCache;
   worldPBRCache = {
-    // Кирпичные стены домов (Bricks085): DoubleSide, светлые и без Z-fighting
+    // Тёплый красный кирпич стен домов (Bricks085): сочный, светлый, DoubleSide
     bricks: loadPBRMaterial('Bricks085_1K-JPG', 2.2, 2.2, {
       fallbackMap: texPlaza,
-      fallbackRoughness: 0.75,
-      roughness: 0.75,
-      metalness: 0.05,
-      envMapIntensity: 1.5,
+      fallbackRoughness: 0.74,
+      roughness: 0.74,
+      metalness: 0.04,
+      envMapIntensity: 1.4,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
-      color: 0xffffff,
+      color: 0xf4a084,
       side: THREE.DoubleSide,
       useNormal: true,
       useRoughness: true,
       normalScale: 0.72,
     }),
-    // Светлая штукатурка стен домов (DoubleSide)
+    // Светло-бежевая тёплая штукатурка стен домов (DoubleSide)
     plasterLight: loadPBRMaterial('Concrete042C_1K-JPG', 1.8, 1.8, {
       fallbackMap: texPlaza,
-      fallbackRoughness: 0.75,
-      roughness: 0.75,
-      metalness: 0.05,
-      envMapIntensity: 1.5,
+      fallbackRoughness: 0.74,
+      roughness: 0.74,
+      metalness: 0.04,
+      envMapIntensity: 1.4,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
-      color: 0xffffff,
+      color: 0xfff0d2,
       side: THREE.DoubleSide,
       useNormal: true,
       useRoughness: true,
       normalScale: 0.34,
     }),
-    // Бетонные стены домов (Concrete042C, DoubleSide)
+    // Светлое тёплое дерево для стен домов (Planks039, DoubleSide)
+    woodLight: loadPBRMaterial('Planks039_1K-JPG', 2.0, 2.0, {
+      fallbackMap: texCrate,
+      fallbackRoughness: 0.80,
+      roughness: 0.82,
+      metalness: 0.03,
+      envMapIntensity: 1.35,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+      color: 0xffdfad,
+      side: THREE.DoubleSide,
+      useNormal: true,
+      useRoughness: true,
+      normalScale: 0.62,
+    }),
+    // Бетонные стены/цоколи (Concrete042C, DoubleSide)
     concrete: loadPBRMaterial('Concrete042C_1K-JPG', 1.6, 1.6, {
       fallbackMap: texConcrete,
       fallbackRoughness: 0.75,
       roughness: 0.75,
       metalness: 0.05,
-      envMapIntensity: 1.5,
+      envMapIntensity: 1.4,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
-      color: 0xffffff,
+      color: 0xf0ece4,
       side: THREE.DoubleSide,
       useNormal: true,
       useRoughness: true,
@@ -1321,7 +1424,7 @@ function getWorldPBRMaterials() {
       fallbackRoughness: 0.75,
       roughness: 0.75,
       metalness: 0.05,
-      envMapIntensity: 1.5,
+      envMapIntensity: 1.45,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
@@ -1331,15 +1434,49 @@ function getWorldPBRMaterials() {
       useRoughness: true,
       normalScale: 0.62,
     }),
-    // Черепица для крыш (RoofingTiles001, DoubleSide)
-    roofTiles: loadPBRMaterial('RoofingTiles001_1K-JPG', 2.4, 2.4, {
+    // Насыщенная терракотово-красная черепица для крыш (RoofingTiles001, DoubleSide)
+    roofTerracotta: loadPBRMaterial('RoofingTiles001_1K-JPG', 2.4, 2.4, {
       fallbackMap: texPlaza,
-      fallbackRoughness: 0.82,
-      roughness: 0.85,
+      fallbackRoughness: 0.78,
+      roughness: 0.78,
+      metalness: 0.05,
+      envMapIntensity: 1.35,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
-      color: 0xffffff,
+      color: 0xe04b34,
+      side: THREE.DoubleSide,
+      useNormal: true,
+      useRoughness: true,
+      normalScale: 0.72,
+    }),
+    // Насыщенная синяя черепица для крыш (RoofingTiles001, DoubleSide)
+    roofBlue: loadPBRMaterial('RoofingTiles001_1K-JPG', 2.4, 2.4, {
+      fallbackMap: texPlaza,
+      fallbackRoughness: 0.78,
+      roughness: 0.78,
+      metalness: 0.06,
+      envMapIntensity: 1.35,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+      color: 0x3276e3,
+      side: THREE.DoubleSide,
+      useNormal: true,
+      useRoughness: true,
+      normalScale: 0.72,
+    }),
+    // Основная черепица (терракотово-красная по умолчанию)
+    roofTiles: loadPBRMaterial('RoofingTiles001_1K-JPG', 2.4, 2.4, {
+      fallbackMap: texPlaza,
+      fallbackRoughness: 0.78,
+      roughness: 0.78,
+      metalness: 0.05,
+      envMapIntensity: 1.35,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+      color: 0xe04b34,
       side: THREE.DoubleSide,
       useNormal: true,
       useRoughness: true,
@@ -1348,12 +1485,12 @@ function getWorldPBRMaterials() {
     // Деревянные доски (Planks039) для мельницы и деревянных вставок на домах (DoubleSide)
     planksWindmill: loadPBRMaterial('Planks039_1K-JPG', 2, 2, {
       fallbackMap: texCrate,
-      fallbackRoughness: 0.85,
-      roughness: 0.88,
+      fallbackRoughness: 0.84,
+      roughness: 0.85,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
-      color: 0xffffff,
+      color: 0xffe2b8,
       side: THREE.DoubleSide,
       useNormal: true,
       useRoughness: true,
@@ -1375,27 +1512,27 @@ function getWorldPBRMaterials() {
       useRoughness: true,
       normalScale: 0.62,
     }),
-    // Светло-голубое глянцевое стекло с подсветкой и отрицательным polygonOffset (всегда поверх стены)
+    // Яркое голубое глянцевое стекло с тёплым свечением (emissive: 0x66aaff, emissiveIntensity: 0.6)
     glassWindow: new THREE.MeshStandardMaterial({
-      color: 0x7fd4ff,
-      emissive: new THREE.Color(0x335577),
-      emissiveIntensity: 0.4,
+      color: 0x70d6ff,
+      emissive: new THREE.Color(0x66aaff),
+      emissiveIntensity: 0.6,
       roughness: 0.1,
-      metalness: 0.35,
-      envMapIntensity: 1.4,
+      metalness: 0.30,
+      envMapIntensity: 1.45,
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     }),
-    // Тёплое жилое стекло для оживления окон на домах
+    // Тёплое голубовато-золотистое жилое стекло для оживления окон на домах
     warmGlassWindow: new THREE.MeshStandardMaterial({
-      color: 0xffe49e,
-      emissive: new THREE.Color(0x335577),
-      emissiveIntensity: 0.4,
+      color: 0x9ae2ff,
+      emissive: new THREE.Color(0x66aaff),
+      emissiveIntensity: 0.6,
       roughness: 0.1,
       metalness: 0.25,
-      envMapIntensity: 1.25,
+      envMapIntensity: 1.4,
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -2063,10 +2200,33 @@ function applyPBRToKenneyModel(innerRoot, finalSize, style, tintHex = 0xffffff) 
     return;
   }
 
-  // Разнообразие домов: красный кирпич (Bricks085), светлая штукатурка, бетон (Concrete042C) и деревянные вставки (Planks039)
+  // Красочное чередование домов: светло-бежевая штукатурка, тёплый красный кирпич (Bricks085), светлое дерево (Planks039)
+  // и крыши: насыщенная терракотово-красная / насыщенная синяя поверх RoofingTiles001
   let wallMat = pbr.bricks;
   let hasWoodInserts = false;
-  if (style === 'plaster-house') {
+  let roofMat = pbr.roofTerracotta;
+
+  if (style === 'plaster-terracotta') {
+    wallMat = pbr.plasterLight;
+    roofMat = pbr.roofTerracotta;
+  } else if (style === 'brick-blue') {
+    wallMat = pbr.bricks;
+    roofMat = pbr.roofBlue;
+  } else if (style === 'wood-terracotta') {
+    wallMat = pbr.woodLight;
+    roofMat = pbr.roofTerracotta;
+  } else if (style === 'plaster-blue') {
+    wallMat = pbr.plasterLight;
+    roofMat = pbr.roofBlue;
+    hasWoodInserts = true;
+  } else if (style === 'brick-terracotta') {
+    wallMat = pbr.bricks;
+    roofMat = pbr.roofTerracotta;
+    hasWoodInserts = true;
+  } else if (style === 'wood-blue') {
+    wallMat = pbr.woodLight;
+    roofMat = pbr.roofBlue;
+  } else if (style === 'plaster-house') {
     wallMat = pbr.plasterLight;
   } else if (style === 'concrete-house') {
     wallMat = pbr.concrete;
@@ -2077,7 +2237,6 @@ function applyPBRToKenneyModel(innerRoot, finalSize, style, tintHex = 0xffffff) 
     wallMat = pbr.bricks;
     hasWoodInserts = true;
   }
-  const roofMat = pbr.roofTiles;
 
   // Если здание пришло единым слитым мешем с 1 материалом — разделяем стены, крышу (normal.y > 0.5), окна, двери и вставки!
   const singleMergedMesh = meshes.length === 1 && !Array.isArray(meshes[0].material);
@@ -2694,10 +2853,10 @@ function buildWorld() {
     g.rotation.y = yaw;
 
     const pbrMats = getWorldPBRMaterials();
-    const wallMat = (wallTex === 'concrete') ? pbrMats.concrete
+    const wallMat = (wallTex === 'wood') ? pbrMats.woodLight
       : (wallTex === 'plaster') ? pbrMats.plasterLight
       : pbrMats.bricks;
-    const roofMat = pbrMats.roofTiles;
+    const roofMat = (roofTex === roofBlue) ? pbrMats.roofBlue : pbrMats.roofTerracotta;
     const trimMat = pbrMats.concrete;
     const doorMat = pbrMats.planksWindmill;
     const winMat  = pbrMats.glassWindow;
@@ -2740,18 +2899,19 @@ function buildWorld() {
   }
 
   const HOUSE_STYLE_CYCLE = [
-    'brick-house',
-    'plaster-house',
-    'concrete-house',
-    'wood-accent-house',
-    'brick-wood-house',
+    'plaster-terracotta',
+    'brick-blue',
+    'wood-terracotta',
+    'plaster-blue',
+    'brick-terracotta',
+    'wood-blue',
   ];
   let glbHouseIndex = 0;
   function createGlbHouse(filename, x, z, yaw, targetSize, wallTex, roofTex, fw = 9.5, fh = 5.2, fdep = 8.2, acornIdx = -1, wallKind = null) {
     noTreeZones.push({ x, z, r: targetSize * 0.88 });
     const chosenStyle = wallKind || HOUSE_STYLE_CYCLE[glbHouseIndex++ % HOUSE_STYLE_CYCLE.length];
-    const fallbackKind = chosenStyle.includes('concrete') ? 'concrete'
-      : (chosenStyle.includes('plaster') || chosenStyle === 'wood-accent-house') ? 'plaster'
+    const fallbackKind = chosenStyle.startsWith('wood-') ? 'wood'
+      : chosenStyle.startsWith('plaster-') ? 'plaster'
       : 'brick';
     placeKenneyModel({
       filename,
@@ -2869,15 +3029,37 @@ function buildWorld() {
     normalScale: 0.65,
   });
 
-  function createTrampoline(x, z, radius = 2.6, power = 23.5, yBase = 0) {
+  const rampWoodMat = loadPBRMaterial('Planks039_1K-JPG', 2, 3, {
+    fallbackMap: texCrate,
+    fallbackRoughness: 0.84,
+    roughness: 0.84,
+    metalness: 0.03,
+    useNormal: true,
+    useRoughness: true,
+    normalScale: 0.68,
+  });
+  const rampBaseConcreteMat = loadPBRMaterial('Concrete042C_1K-JPG', 1, 1, {
+    fallbackMap: texConcrete,
+    fallbackRoughness: 0.84,
+    roughness: 0.84,
+    metalness: 0.04,
+    envMapIntensity: 1.15,
+    useNormal: true,
+    useRoughness: true,
+    normalScale: 0.65,
+  });
+
+  function createTrampoline(x, z, radius = 2.6, power = 23.5, yBase = 0, onWater = false) {
     noTreeZones.push({ x, z, r: radius + 2.5 });
     const groundY = getTerrainHeight(x, z);
-    const actualYBase = groundY + yBase;
+    const surfaceY = onWater ? Math.max(groundY, WATER_LEVEL - 0.08) : groundY;
+    const actualYBase = surfaceY + yBase;
     const g = new THREE.Group();
     g.position.set(x, actualYBase, z);
 
-    // Ножки всегда доходят строго до поверхности земли/дна, чтобы даже поднятые батуты не висели в воздухе
-    const legH = 0.82 + Math.max(0, yBase);
+    // Ножки всегда доходят строго до поверхности земли/дна, чтобы батут никогда не висел в воздухе
+    const legBottomRel = (groundY - 0.25) - actualYBase;
+    const legH = Math.max(0.82, 0.80 - legBottomRel);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, legH, 8), trampolineMetalMat);
@@ -2900,44 +3082,65 @@ function buildWorld() {
     trampolines.push({ x, yBase: actualYBase, z, radius, power, group: g, pad, bounceAnim: 0, cooldowns: new Map() });
   }
 
-  function createRamp(x, z, yaw, width = 6.2, length = 8.6, angle = 0.35, yBase = 0, isSkate = false) {
+  // Строит рампу/трамплин из бетона (Concrete042C) или досок (Planks039) с металлическими бортиками (Metal041B)
+  // и массивным монолитным бетонным основанием, уходящим глубоко в землю (ни одна рампа не висит в воздухе!)
+  function createRamp(x, z, yaw, width = 6.2, length = 8.6, angle = 0.35, yBase = 0, surfaceKind = 'concrete', onWaterPier = false) {
     noTreeZones.push({ x, z, r: Math.max(width, length) * 0.85 });
-    const groundY = getTerrainHeight(x, z);
-    const actualYBase = groundY + yBase;
-    const thickness = 0.55;
+    const rawGroundY = getTerrainHeight(x, z);
+    const refSurfaceY = onWaterPier ? 0.0 : rawGroundY;
+    const actualYBase = refSurfaceY + yBase;
+    const thickness = 0.52;
     const cy = actualYBase + (length / 2) * Math.sin(angle) - (thickness / 2) * Math.cos(angle) - 0.03;
     const rg = new THREE.Group();
     rg.position.set(x, 0, z);
     rg.rotation.y = yaw;
 
-    const deckMat = isSkate
-      ? skateRampConcreteMat
-      : new THREE.MeshStandardMaterial({ map: texRamp, roughness: 0.62 });
+    const useWoodDeck = (surfaceKind === 'wood');
+    const deckMat = useWoodDeck ? rampWoodMat : skateRampConcreteMat;
     const deck = new THREE.Mesh(new THREE.BoxGeometry(width, thickness, length), deckMat);
     deck.position.y = cy; deck.rotation.x = angle;
     deck.castShadow = true; deck.receiveShadow = true;
     rg.add(deck);
 
-    // Металлические бортики (Metal041B) для скейт-рамп
-    if (isSkate) {
-      for (const sx of [-width / 2 - 0.12, width / 2 + 0.12]) {
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.68, length), skateRailMetalMat);
-        curb.position.set(sx, cy + 0.24, 0);
-        curb.rotation.x = angle;
-        curb.castShadow = true; curb.receiveShadow = true;
-        rg.add(curb);
-      }
+    // Металлические бортики (Metal041B) с обеих сторон каждой рампы/трамплина
+    for (const sx of [-width / 2 - 0.11, width / 2 + 0.11]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.62, length), skateRailMetalMat);
+      curb.position.set(sx, cy + 0.22, 0);
+      curb.rotation.x = angle;
+      curb.castShadow = !isMobile; curb.receiveShadow = true;
+      rg.add(curb);
     }
 
-    const highH = length * Math.sin(angle);
-    const legH = highH + Math.max(0, yBase);
-    const pMat = isSkate ? skateRailMetalMat : stdMat(0x403b38, 0.8);
-    for (const sx of [-width / 2 + 0.45, width / 2 - 0.45]) {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.30, legH, 8), pMat);
-      p.position.set(sx, groundY + legH / 2, -length / 2 + 0.6);
-      p.castShadow = !isMobile;
-      rg.add(p);
+    // Массивное бетонное основание-клин (Concrete042C), уходящее прямо в землю на 0.55м ниже рельефа
+    const zLow = (length / 2) * Math.cos(angle);
+    const zHigh = -(length / 2) * Math.cos(angle);
+    const yLowTop = cy - (length / 2) * Math.sin(angle) + 0.08;
+    const yHighTop = cy + (length / 2) * Math.sin(angle) - 0.04;
+    const yFloor = Math.min(rawGroundY, refSurfaceY) - 0.55;
+
+    const wedgeShape = new THREE.Shape();
+    wedgeShape.moveTo(zLow, yFloor);
+    wedgeShape.lineTo(zHigh, yFloor);
+    wedgeShape.lineTo(zHigh, yHighTop);
+    wedgeShape.lineTo(zLow, Math.max(yFloor + 0.12, yLowTop));
+    wedgeShape.closePath();
+
+    const baseWidth = Math.max(0.4, width - 0.08);
+    const wedgeGeo = new THREE.ExtrudeGeometry(wedgeShape, { depth: baseWidth, bevelEnabled: false });
+    wedgeGeo.translate(0, 0, -baseWidth / 2);
+    wedgeGeo.rotateY(-Math.PI / 2);
+    const wUv = wedgeGeo.attributes.uv;
+    if (wUv) {
+      for (let i = 0; i < wUv.count; i++) {
+        wUv.setXY(i, wUv.getX(i) * 0.24, wUv.getY(i) * 0.24);
+      }
+      wUv.needsUpdate = true;
     }
+    const baseMesh = new THREE.Mesh(wedgeGeo, rampBaseConcreteMat);
+    baseMesh.castShadow = !isMobile;
+    baseMesh.receiveShadow = true;
+    rg.add(baseMesh);
+
     scene.add(rg);
 
     const qFinal = new CANNON.Quaternion().setFromEuler(0, yaw, 0).mult(new CANNON.Quaternion().setFromEuler(angle, 0, 0));
@@ -3027,23 +3230,54 @@ function buildWorld() {
   createTrampoline(-24.5, -18.5, 2.8, 25.5);
   createRamp( 14, -4, 0.0, 6.2, 8.6, 0.35);
 
-  // Вышка с горкой в центре
+  // Вышка с горкой в центре: доски Planks039, бетон Concrete042C, металлические бортики Metal041B и монолитные опоры в землю
   (function createTowerWithSlide() {
     const tx = -18, tz = -18, deckH = 9.0, deckW = 5.6;
     noTreeZones.push({ x: -8, z: -22, r: 22 });
-    const woodMat = stdMat(0xa66b38, 0.82), pillarMat = stdMat(0x704422, 0.85);
-    const railMat = stdMat(0xf5e8cf, 0.78), slideMat = stdMat(0xffa724, 0.25, 0.15), sideMat = stdMat(0xe84838, 0.35, 0.12);
+    const towerWoodMat = loadPBRMaterial('Planks039_1K-JPG', 2, 2, {
+      fallbackMap: texCrate,
+      fallbackRoughness: 0.85,
+      roughness: 0.85,
+      useNormal: true,
+      useRoughness: true,
+      normalScale: 0.68,
+    });
+    const stairWoodMat = loadPBRMaterial('Planks039_1K-JPG', 1.5, 6, {
+      fallbackMap: texCrate,
+      fallbackRoughness: 0.85,
+      roughness: 0.85,
+      useNormal: true,
+      useRoughness: true,
+      normalScale: 0.68,
+    });
+    const slideConcreteMat = loadPBRMaterial('Concrete042C_1K-JPG', 5, 1.5, {
+      fallbackMap: texConcrete,
+      fallbackRoughness: 0.78,
+      roughness: 0.76,
+      metalness: 0.05,
+      envMapIntensity: 1.25,
+      useNormal: true,
+      useRoughness: true,
+      normalScale: 0.55,
+    });
+    const sideMetalMat = skateRailMetalMat;
 
     const tg = new THREE.Group();
     tg.position.set(tx, 0, tz);
+
+    // Монолитный бетонный фундамент под вышкой (уходит в землю)
+    const towerBase = new THREE.Mesh(new THREE.BoxGeometry(deckW + 0.8, 0.9, deckW + 0.8), rampBaseConcreteMat);
+    towerBase.position.y = 0.0; towerBase.receiveShadow = true;
+    tg.add(towerBase);
+
     for (const sx of [-2.3, 2.3]) {
       for (const sz of [-2.3, 2.3]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, deckH, 8), pillarMat);
-        post.position.set(sx, deckH / 2, sz); post.castShadow = true; post.receiveShadow = true;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.46, deckH + 0.4, 0.46), towerWoodMat);
+        post.position.set(sx, deckH / 2 - 0.2, sz); post.castShadow = true; post.receiveShadow = true;
         tg.add(post);
       }
     }
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(deckW, 0.55, deckW), woodMat);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(deckW, 0.55, deckW), towerWoodMat);
     deck.position.y = deckH; deck.castShadow = true; deck.receiveShadow = true;
     tg.add(deck);
     scene.add(tg);
@@ -3052,32 +3286,84 @@ function buildWorld() {
     deckBody.addShape(new CANNON.Box(new CANNON.Vec3(deckW / 2, 0.28, deckW / 2)));
     world.addBody(deckBody);
 
+    // Заездная деревянная лестница с металлическими бортиками и массивным бетонным основанием в землю
     const stairLen = 19.5, stairAng = Math.asin(deckH / stairLen);
     const stairZ = tz - deckW / 2 - (stairLen / 2) * Math.cos(stairAng) + 0.2;
     const stairY = deckH / 2 - 0.15;
-    const stairMesh = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.45, stairLen), woodMat);
-    stairMesh.position.set(tx, stairY, stairZ); stairMesh.rotation.x = -stairAng;
+    const stairGroup = new THREE.Group();
+    stairGroup.position.set(tx, 0, stairZ);
+    const stairMesh = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.45, stairLen), stairWoodMat);
+    stairMesh.position.y = stairY; stairMesh.rotation.x = -stairAng;
     stairMesh.castShadow = true; stairMesh.receiveShadow = true;
-    scene.add(stairMesh);
+    stairGroup.add(stairMesh);
+    for (const sx of [-1.8, 1.8]) {
+      const sRail = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.65, stairLen), sideMetalMat);
+      sRail.position.set(sx, stairY + 0.28, 0); sRail.rotation.x = -stairAng;
+      sRail.castShadow = !isMobile;
+      stairGroup.add(sRail);
+    }
+    // Бетонное основание-клин под заездом (Concrete042C)
+    const stHalfZ = (stairLen / 2) * Math.cos(stairAng);
+    const stShape = new THREE.Shape();
+    stShape.moveTo(-stHalfZ, -0.5);
+    stShape.lineTo( stHalfZ, -0.5);
+    stShape.lineTo( stHalfZ, deckH - 0.35);
+    stShape.lineTo(-stHalfZ, 0.05);
+    stShape.closePath();
+    const stGeo = new THREE.ExtrudeGeometry(stShape, { depth: 3.3, bevelEnabled: false });
+    stGeo.translate(0, 0, -1.65);
+    stGeo.rotateY(-Math.PI / 2);
+    if (stGeo.attributes.uv) {
+      for (let i = 0; i < stGeo.attributes.uv.count; i++) {
+        stGeo.attributes.uv.setXY(i, stGeo.attributes.uv.getX(i) * 0.22, stGeo.attributes.uv.getY(i) * 0.22);
+      }
+      stGeo.attributes.uv.needsUpdate = true;
+    }
+    const stairBase = new THREE.Mesh(stGeo, rampBaseConcreteMat);
+    stairBase.receiveShadow = true;
+    stairGroup.add(stairBase);
+    scene.add(stairGroup);
 
     const stairBody = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(tx, stairY, stairZ) });
     stairBody.quaternion.setFromEuler(-stairAng, 0, 0);
     stairBody.addShape(new CANNON.Box(new CANNON.Vec3(1.7, 0.225, stairLen / 2)));
     world.addBody(stairBody);
 
+    // Бетонная горка-спуск с металлическими бортиками (Metal041B) и монолитным бетонным основанием
     const slideLen = 21.5, slideW = 3.5, slideAng = Math.asin((deckH - 0.35) / slideLen);
     const slideX = tx + deckW / 2 + (slideLen / 2) * Math.cos(slideAng) - 0.25;
     const slideY = (deckH + 0.2) / 2;
     const sg = new THREE.Group();
     sg.position.set(slideX, slideY, tz); sg.rotation.z = -slideAng;
-    const chuteFloor = new THREE.Mesh(new THREE.BoxGeometry(slideLen, 0.35, slideW), slideMat);
+    const chuteFloor = new THREE.Mesh(new THREE.BoxGeometry(slideLen, 0.35, slideW), slideConcreteMat);
     chuteFloor.castShadow = true; chuteFloor.receiveShadow = true;
-    const wallL = new THREE.Mesh(new THREE.BoxGeometry(slideLen, 0.95, 0.26), sideMat);
+    const wallL = new THREE.Mesh(new THREE.BoxGeometry(slideLen, 0.95, 0.26), sideMetalMat);
     wallL.position.set(0, 0.45, -slideW / 2 - 0.1);
-    const wallR = new THREE.Mesh(new THREE.BoxGeometry(slideLen, 0.95, 0.26), sideMat);
+    const wallR = new THREE.Mesh(new THREE.BoxGeometry(slideLen, 0.95, 0.26), sideMetalMat);
     wallR.position.set(0, 0.45,  slideW / 2 + 0.1);
     sg.add(chuteFloor, wallL, wallR);
     scene.add(sg);
+
+    // Монолитное бетонное основание под горкой-спуском (уходит прямо в землю)
+    const slHalfX = (slideLen / 2) * Math.cos(slideAng);
+    const slShape = new THREE.Shape();
+    slShape.moveTo(-slHalfX, -0.5);
+    slShape.lineTo( slHalfX, -0.5);
+    slShape.lineTo( slHalfX, 0.25);
+    slShape.lineTo(-slHalfX, deckH - 0.25);
+    slShape.closePath();
+    const slGeo = new THREE.ExtrudeGeometry(slShape, { depth: slideW - 0.1, bevelEnabled: false });
+    slGeo.translate(0, 0, -(slideW - 0.1) / 2);
+    if (slGeo.attributes.uv) {
+      for (let i = 0; i < slGeo.attributes.uv.count; i++) {
+        slGeo.attributes.uv.setXY(i, slGeo.attributes.uv.getX(i) * 0.22, slGeo.attributes.uv.getY(i) * 0.22);
+      }
+      slGeo.attributes.uv.needsUpdate = true;
+    }
+    const slideBase = new THREE.Mesh(slGeo, rampBaseConcreteMat);
+    slideBase.position.set(slideX, 0, tz);
+    slideBase.receiveShadow = true;
+    scene.add(slideBase);
 
     const slideBody = new CANNON.Body({ mass: 0, material: matSlide, position: new CANNON.Vec3(slideX, slideY, tz) });
     slideBody.quaternion.setFromEuler(0, 0, -slideAng);
@@ -3315,13 +3601,13 @@ function buildWorld() {
     }
     scene.add(sg);
 
-    // Заездные трамплины на ярусы каркаса
-    createRamp(136, -14, -Math.PI / 2, 4.6, 11.5, 0.37, 0);
-    createRamp(156, -14,  Math.PI / 2, 4.4, 11.5, 0.37, 4.2);
+    // Заездные трамплины на ярусы каркаса (доски Planks039 + бетонное основание)
+    createRamp(136, -14, -Math.PI / 2, 4.6, 11.5, 0.37, 0, 'wood');
+    createRamp(156, -14,  Math.PI / 2, 4.4, 11.5, 0.37, 4.2, 'wood');
   })();
 
-  // ОГРОМНЫЙ МЕГА-ТРАМПЛИН ДЛЯ РЕКОРДНЫХ ПОЛЁТОВ (136, 14)
-  createRamp(136, 14, -Math.PI / 2, 8.2, 15.0, 0.44, 0);
+  // ОГРОМНЫЙ МЕГА-ТРАМПЛИН ДЛЯ РЕКОРДНЫХ ПОЛЁТОВ (136, 14) — бетон Concrete042C + металл Metal041B
+  createRamp(136, 14, -Math.PI / 2, 8.2, 15.0, 0.44, 0, 'concrete');
   createTrampoline(124, 14, 2.9, 27.5);
 
   // Трюковые морские контейнеры (shipping-container-a.glb) из металла Metal041B (с Metalness) у трамплинов стройки
@@ -3395,10 +3681,10 @@ function buildWorld() {
   }
 
   // ==========================================================================
-  // БИОМ 4: ЮГ (0, 140) — ОЗЕРО И ПЛЯЖ (Песок Ground080, зеркальная HDRI-вода, пирс Planks039)
+  // БИОМ 4: ЮГ (0, 140) — ОЗЕРО И ПЛЯЖ (Песок Ground080, глубокая чаша озера, пирс Planks039, шезлонги и зонтики)
   // ==========================================================================
   noTreeZones.push({ x: 0, z: 146, r: 54 });
-  // Песчаный пляж: PBR-набор Ground080_1K-JPG (Color, NormalGL, Roughness) с повторением текстуры
+  // Рельефный песчаный пляж (Ground080_1K-JPG): плавно уходит под воду в чашу озера!
   const beachSandMat = loadPBRMaterial('Ground080_1K-JPG', 16, 16, {
     fallbackMap: texSand,
     fallbackRoughness: 0.92,
@@ -3408,22 +3694,58 @@ function buildWorld() {
     useRoughness: true,
     normalScale: 0.72,
   });
-  const beach = new THREE.Mesh(
-    new THREE.CylinderGeometry(48, 49, 0.06, 40),
-    beachSandMat
-  );
-  beach.position.set(0, 0.02, 146); beach.receiveShadow = true;
-  scene.add(beach);
+  (function createSlopedBeachMesh() {
+    const bRadius = 48.5;
+    const rings = 14;
+    const segs = 40;
+    const vCount = 1 + rings * segs;
+    const pos = new Float32Array(vCount * 3);
+    const uvs = new Float32Array(vCount * 2);
+    const idx = [];
+    const twoPi = Math.PI * 2;
+    const bcx = 0, bcz = 146;
 
-  // Тёмное дно под озером (подчёркивает глубину полупрозрачной тёмно-бирюзовой воды)
-  const lakeBed = new THREE.Mesh(
-    new THREE.CircleGeometry(32.2, 44),
-    stdMat(0x062c36, 0.95, 0.0)
-  );
-  lakeBed.rotation.x = -Math.PI / 2;
-  lakeBed.position.set(0, 0.06, 156);
-  lakeBed.receiveShadow = true;
-  scene.add(lakeBed);
+    pos[0] = 0; pos[1] = getTerrainHeight(bcx, bcz) + 0.025; pos[2] = 0;
+    uvs[0] = 0.5; uvs[1] = 0.5;
+
+    let vi = 1;
+    for (let r = 1; r <= rings; r++) {
+      const rad = (r / rings) * bRadius;
+      for (let s = 0; s < segs; s++) {
+        const ang = (s / segs) * twoPi;
+        const vx = Math.cos(ang) * rad;
+        const vz = Math.sin(ang) * rad;
+        pos[vi * 3]     = vx;
+        pos[vi * 3 + 1] = getTerrainHeight(bcx + vx, bcz + vz) + 0.025;
+        pos[vi * 3 + 2] = vz;
+        uvs[vi * 2]     = 0.5 + vx / (bRadius * 2);
+        uvs[vi * 2 + 1] = 0.5 + vz / (bRadius * 2);
+        vi++;
+      }
+    }
+    for (let s = 0; s < segs; s++) {
+      const next = (s + 1) % segs;
+      idx.push(0, 1 + next, 1 + s);
+    }
+    for (let r = 1; r < rings; r++) {
+      const rowA = 1 + (r - 1) * segs;
+      const rowB = 1 + r * segs;
+      for (let s = 0; s < segs; s++) {
+        const next = (s + 1) % segs;
+        idx.push(rowA + s, rowA + next, rowB + s);
+        idx.push(rowA + next, rowB + next, rowB + s);
+      }
+    }
+    const beachGeo = new THREE.BufferGeometry();
+    beachGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    beachGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    beachGeo.setIndex(idx);
+    beachGeo.computeVertexNormals();
+    const beach = new THREE.Mesh(beachGeo, beachSandMat);
+    beach.position.set(bcx, 0, bcz);
+    beach.receiveShadow = true;
+    scene.add(beach);
+  })();
 
   // Оптимизированная полупрозрачная тёмно-бирюзовая вода с зеркальными HDRI-бликами (roughness: 0.08, metalness: 0.8)
   // и лёгкой анимацией смещения карты нормалей (без тяжёлого пересчёта вершин каждый кадр!)
@@ -3457,7 +3779,7 @@ function buildWorld() {
     waterNormalTex.repeat.set(9, 9);
     waterNormalTex.needsUpdate = true;
 
-    const lakeGeo = new THREE.CircleGeometry(32, 36);
+    const lakeGeo = new THREE.CircleGeometry(LAKE_RADIUS, 36);
     lakeGeo.rotateX(-Math.PI / 2);
 
     const lakeMat = new THREE.MeshStandardMaterial({
@@ -3472,14 +3794,14 @@ function buildWorld() {
     });
 
     lakeMesh = new THREE.Mesh(lakeGeo, lakeMat);
-    lakeMesh.position.set(0, 0.16, 156);
+    lakeMesh.position.set(LAKE_CENTER_X, WATER_LEVEL, LAKE_CENTER_Z);
     lakeMesh.receiveShadow = false;
     lakeMesh.userData.waterNormalTex = waterNormalTex;
     scene.add(lakeMesh);
   })();
 
-  // Деревянный мостик на пляже из досок Planks039_1K-JPG + трамплин на конце пирса!
-  (function createPier() {
+  // Деревянный мостик на пляже из досок Planks039_1K-JPG + трамплин на конце пирса + плавучие батуты!
+  (function createPierAndBeachSets() {
     const pierDeckMat = loadPBRMaterial('Planks039_1K-JPG', 2, 8, {
       fallbackMap: texCrate,
       fallbackRoughness: 0.85,
@@ -3504,8 +3826,11 @@ function buildWorld() {
 
     for (let z = 124; z <= 144; z += 5) {
       for (const sx of [-1.9, 1.9]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.4, 8), pierPostMat);
-        post.position.set(sx, 0.55, z); post.castShadow = true;
+        const bedY = getTerrainHeight(sx, z) - 0.25;
+        const postTop = 0.85;
+        const postH = Math.max(1.2, postTop - bedY);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, postH, 8), pierPostMat);
+        post.position.set(sx, bedY + postH * 0.5, z); post.castShadow = !isMobile;
         scene.add(post);
       }
     }
@@ -3514,14 +3839,76 @@ function buildWorld() {
     pierBody.addShape(new CANNON.Box(new CANNON.Vec3(2.2, 0.18, 11)));
     world.addBody(pierBody);
 
-    // Трамплин прямо с пирса над водой + плавучий батут посреди озера!
-    createRamp(0, 144, Math.PI, 4.4, 6.2, 0.36, 0.75);
-    createTrampoline(0, 160, 3.0, 26.5, 0.05);
-    createTrampoline(-15, 154, 2.7, 24.5, 0.05);
-  })();
+    // Трамплин с пирса над водой (доски Planks039 + бетонная опора) + 2 батута в озере
+    createRamp(0, 144, Math.PI, 4.4, 6.2, 0.36, 0.75, 'wood', true);
+    createTrampoline(0, 160, 3.0, 26.5, 0.05, true);
+    createTrampoline(-15, 154, 2.7, 24.5, 0.05, true);
 
-  createGlbHouse('building-d.glb', -30, 124,  0.65, 10.0, wallWoodSand, roofBlue, 9.2, 4.8, 7.6, 7);
-  createGlbHouse('building-o.glb',  30, 126, -0.65,  9.8, wallPlasterWarm, roofGreen, 9.0, 4.8, 7.6);
+    // Пляжные шезлонги и зонтики из простых мешей с текстурой досок Planks039 (вместо жилых домов на пляже)
+    const loungerWoodMat = loadPBRMaterial('Planks039_1K-JPG', 1.4, 2.0, {
+      fallbackMap: texCrate,
+      fallbackRoughness: 0.82,
+      roughness: 0.82,
+      metalness: 0.03,
+      useNormal: true,
+      useRoughness: true,
+      normalScale: 0.65,
+    });
+    const cushionMat = stdMat(0xfff7e6, 0.88, 0.0);
+
+    function createBeachLoungerAndUmbrella(x, z, yaw, umbrellaColor) {
+      const gy = getTerrainHeight(x, z);
+      const g = new THREE.Group();
+      g.position.set(x, gy, z);
+      g.rotation.y = yaw;
+
+      // Деревянный лежак (Planks039) на 4 ножках + наклонная спинка + матрас
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.10, 2.05), loungerWoodMat);
+      frame.position.set(0, 0.36, 0);
+      frame.castShadow = !isMobile; frame.receiveShadow = true;
+      const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.10, 0.82), loungerWoodMat);
+      backrest.position.set(0, 0.62, -0.78);
+      backrest.rotation.x = 0.56;
+      backrest.castShadow = !isMobile; backrest.receiveShadow = true;
+      const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.07, 1.32), cushionMat);
+      cushion.position.set(0, 0.44, 0.25);
+      g.add(frame, backrest, cushion);
+
+      for (const lx of [-0.40, 0.40]) {
+        for (const lz of [-0.82, 0.82]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.36, 0.08), loungerWoodMat);
+          leg.position.set(lx, 0.18, lz);
+          g.add(leg);
+        }
+      }
+
+      // Пляжный зонтик сбоку от шезлонга (деревянная стойка Planks039 + яркий купол)
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 2.85, 8), loungerWoodMat);
+      pole.position.set(1.05, 1.38, -0.35);
+      pole.rotation.z = 0.08;
+      pole.castShadow = !isMobile;
+      const canopy = new THREE.Mesh(
+        new THREE.ConeGeometry(1.75, 0.58, 8),
+        stdMat(umbrellaColor, 0.72, 0.02)
+      );
+      canopy.position.set(0.94, 2.75, -0.35);
+      canopy.rotation.z = 0.08;
+      canopy.castShadow = !isMobile; canopy.receiveShadow = true;
+      g.add(pole, canopy);
+
+      scene.add(g);
+
+      const b = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(x, gy + 0.35, z) });
+      b.quaternion.setFromEuler(0, yaw, 0);
+      b.addShape(new CANNON.Box(new CANNON.Vec3(0.50, 0.35, 1.05)));
+      world.addBody(b);
+    }
+
+    createBeachLoungerAndUmbrella(-18, 122,  0.42, 0xe84c3d);
+    createBeachLoungerAndUmbrella(-25, 127,  0.60, 0x2c8be6);
+    createBeachLoungerAndUmbrella( 19, 122, -0.45, 0xf2b724);
+    createBeachLoungerAndUmbrella( 26, 128, -0.62, 0x2eb872);
+  })();
 
   // ==========================================================================
   // БИОМ 5: ЗАПАД (-140, 0) — ХОЛМИСТЫЙ ЛЕС И СВИНСКИЙ СКЕЙТ-ПАРК
@@ -3544,7 +3931,8 @@ function buildWorld() {
   skatePad.position.set(-140, 0.02, 0); skatePad.receiveShadow = true;
   scene.add(skatePad);
 
-  // Огромная свинская полутруба (Half-Pipe) из бетона Concrete042C с металлическими бортиками Metal041B! (-144, 0)
+  // Огромная свинская полутруба (Half-Pipe) из бетона Concrete042C с металлическими бортиками Metal041B
+  // и монолитными бетонными основаниями, уходящими в землю (2 батута под краями убраны!)
   (function createHalfPipe() {
     const cx = -144, cz = 0;
     const width = 18;
@@ -3560,7 +3948,7 @@ function buildWorld() {
       scene.add(wall);
     }
 
-    // Бетонные сегменты дуги полутрубы (Concrete042C)
+    // Бетонные сегменты дуги полутрубы + массивные бетонные опоры под ними до самой земли (y = -0.5)
     for (let i = 0; i < segments; i++) {
       const t = (i + 0.5) / segments; // 0..1
       const theta = (t - 0.5) * Math.PI * 0.86; // от -77° до +77°
@@ -3574,29 +3962,52 @@ function buildWorld() {
       m.castShadow = true; m.receiveShadow = true;
       scene.add(m);
 
+      // Массивный бетонный блок-подпорка под каждым приподнятым сегментом дуги (уходит в землю)
+      if (py > 0.35) {
+        const supportW = Math.max(1.2, segLen * Math.cos(theta) + 0.55);
+        const supportH = py + 0.55;
+        const support = new THREE.Mesh(new THREE.BoxGeometry(supportW, supportH, width - 0.1), rampBaseConcreteMat);
+        support.position.set(px, supportH * 0.5 - 0.5, cz);
+        support.receiveShadow = true;
+        scene.add(support);
+      }
+
       const b = new CANNON.Body({ mass: 0, material: matSlide, position: new CANNON.Vec3(px, py, cz) });
       b.quaternion.setFromEuler(0, 0, theta);
       b.addShape(new CANNON.Box(new CANNON.Vec3(segLen / 2, 0.22, width / 2)));
       world.addBody(b);
     }
 
-    // Металлические трубы-коупинги на верхних кромках полутрубы
+    // Монолитные бетонные платформы-площадки за краями полутрубы (Concrete042C, уходят в землю)
+    const rimX = radius * Math.sin(Math.PI * 0.43);
+    const rimY = radius - radius * Math.cos(Math.PI * 0.43) + 0.22;
     for (const side of [-1, 1]) {
+      const deckBlockH = rimY + 0.5;
+      const deckBlock = new THREE.Mesh(new THREE.BoxGeometry(2.6, deckBlockH, width), rampBaseConcreteMat);
+      deckBlock.position.set(cx + side * (rimX + 1.25), deckBlockH * 0.5 - 0.5, cz);
+      deckBlock.castShadow = !isMobile; deckBlock.receiveShadow = true;
+      scene.add(deckBlock);
+
+      const deckBody = new CANNON.Body({
+        mass: 0,
+        material: matWorld,
+        position: new CANNON.Vec3(cx + side * (rimX + 1.25), deckBlockH * 0.5 - 0.5, cz),
+      });
+      deckBody.addShape(new CANNON.Box(new CANNON.Vec3(1.3, deckBlockH * 0.5, width * 0.5)));
+      world.addBody(deckBody);
+
+      // Металлическая труба-коупинг на верхней кромке
       const coping = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, width + 0.6, 12), railMat);
       coping.rotation.x = Math.PI / 2;
-      coping.position.set(cx + side * (radius * Math.sin(Math.PI * 0.43)), radius - radius * Math.cos(Math.PI * 0.43) + 0.35, cz);
+      coping.position.set(cx + side * rimX, rimY + 0.12, cz);
       coping.castShadow = true;
       scene.add(coping);
     }
-
-    // Батуты на вылетах полутрубы для космических сальто!
-    createTrampoline(cx - 12.2, cz, 2.4, 23.0, 5.2);
-    createTrampoline(cx + 12.2, cz, 2.4, 23.0, 5.2);
   })();
 
-  // Крутые бетонные скейт-рампы с металлическими бортиками сбоку от полутрубы
-  createRamp(-136, -18,  Math.PI / 2, 6.0, 9.5, 0.40, 0, true);
-  createRamp(-136,  18, -Math.PI / 2, 6.0, 9.5, 0.40, 0, true);
+  // Крутые бетонные скейт-рампы с металлическими бортиками и монолитным бетонным основанием
+  createRamp(-136, -18,  Math.PI / 2, 6.0, 9.5, 0.40, 0, 'concrete');
+  createRamp(-136,  18, -Math.PI / 2, 6.0, 9.5, 0.40, 0, 'concrete');
   placeKenneyModel({
     filename: 'shipping-container-a.glb',
     x: -124,
@@ -4134,13 +4545,13 @@ function spawnGoldenAcorns() {
     { x: 148.0, y:  9.8, z:  -14.0 }, // 5. Восток: верхний ярус строительных лесов
     { x: 156.0, y:  9.5, z:   14.0 }, // 6. Восток: в полёте за мега-трамплином стройки
     { x:   0.0, y:  6.5, z:  160.0 }, // 7. Юг: над плавучим батутом посреди озера
-    { x: -30.0, y:  8.0, z:  124.0 }, // 8. Юг: крыша пляжного домика
+    { x: -21.0, y:  1.6, z:  124.0 }, // 8. Юг: на пляже рядом с шезлонгами и зонтиками
     { x: -144.0, y: 11.0, z:   0.0 }, // 9. Запад: высоко над центром свинской полутрубы
     { x: -168.0, y:  1.4, z: -55.0 }, // 10. Запад: в густом холмистом лесу
   ];
 
   acornLocations.forEach((loc, idx) => {
-    const worldY = getTerrainHeight(loc.x, loc.z) + loc.y;
+    const worldY = Math.max(0, getTerrainHeight(loc.x, loc.z)) + loc.y;
     const g = new THREE.Group();
     g.position.set(loc.x, worldY, loc.z);
 
@@ -4159,7 +4570,7 @@ function spawnGoldenAcorns() {
     scene.add(g);
     const acObj = { id: idx, group: g, halo, baseY: worldY, collected: false };
     goldenAcorns.push(acObj);
-    if (idx === 3 || idx === 7) {
+    if (idx === 3) {
       roofHeightHooks.set(idx, (newY) => {
         acObj.baseY = newY;
         acObj.group.position.y = newY;
@@ -4294,31 +4705,25 @@ function loadNormalizedGltfTemplate(filename, targetSize = 1.0, scaleMode = 'hei
                 origM.needsUpdate = true;
                 return origM;
               }
-              // Исправляем чёрные кусты (wild_rooibos_bush и кусты у дороги):
-              // alphaTest: 0.5, side: THREE.DoubleSide, живой зелёный цвет листвы без тёмных карт
-              const m = origM.clone();
-              const mName = `${obj.name || ''} ${m.name || ''}`.toLowerCase();
-              const isBark = /bark|wood|trunk|stem|branch/.test(mName) && !/leaf|leaves|foliage|bush/.test(mName);
-              if (m.map) setSRGBTex(m.map);
-              m.side = THREE.DoubleSide;
-              m.alphaTest = 0.5;
-              m.transparent = false;
-              m.depthWrite = true;
-              m.normalMap = null;
-              m.aoMap = null;
-              m.metalnessMap = null;
-              m.roughnessMap = null;
-              m.vertexColors = false;
-              if (m.color) m.color.setHex(isBark ? 0x7c5d43 : 0x5da844);
-              if (m.emissive) {
-                m.emissive.setHex(isBark ? 0x120d08 : 0x183012);
-                m.emissiveIntensity = 0.24;
-              }
-              if ('roughness' in m) m.roughness = 0.82;
-              if ('metalness' in m) m.metalness = 0.0;
-              if ('envMapIntensity' in m) m.envMapIntensity = 1.05;
-              m.needsUpdate = true;
-              return m;
+              // Полностью заменяем материал кустов на новый ярко-зелёный MeshStandardMaterial (map: null, aoMap: null)
+              const hasSeparateAlpha = Boolean(origM.alphaMap);
+              return new THREE.MeshStandardMaterial({
+                color: 0x3da832,
+                map: null,
+                aoMap: null,
+                normalMap: null,
+                roughnessMap: null,
+                metalnessMap: null,
+                alphaMap: hasSeparateAlpha ? origM.alphaMap : null,
+                alphaTest: hasSeparateAlpha ? 0.5 : 0.0,
+                transparent: false,
+                depthWrite: true,
+                vertexColors: false,
+                roughness: 0.78,
+                metalness: 0.0,
+                envMapIntensity: 0.9,
+                side: THREE.DoubleSide,
+              });
             });
             obj.material = Array.isArray(obj.material) ? fixedMats : fixedMats[0];
           });
@@ -4417,7 +4822,7 @@ function spawnStaticWorldModels() {
     { x: -35.5, z:  16.5, yaw: -0.45 }, // Центральная деревня — у дома на юго-западе
     { x: -24.0, z:-144.0, yaw:  0.30 }, // Большая ферма — рядом с амбаром
     { x: 154.0, z: -26.0, yaw: -1.45 }, // Стройплощадка — на обочине у бытовки
-    { x: -24.0, z: 118.0, yaw:  0.65 }, // Пляж — у домика на берегу
+    { x: -14.5, z: 102.0, yaw:  0.18 }, // Южная дорога — обочина перед пляжем
     { x:-152.0, z: -24.0, yaw:  1.10 }, // Западный лес — на опушке у домика
   ];
   for (const c of COVERED_CAR_SPOTS) noTreeZones.push({ x: c.x, z: c.z, r: 5.5 });
@@ -5962,22 +6367,37 @@ function updateWorldMechanics(dt) {
     wNorm.offset.y = (elapsedTime * 0.020) % 1;
   }
 
-  // Реалистичные брызги при падении и плавании в озере (мелкие капли дугой падают обратно в озеро)
+  // Белые пенные кольца при движении по воде + веер белых капель ТОЛЬКО в момент всплеска при прыжке в воду
+  updateFoamRings(dt);
   if (waterSplashCooldown > 0) waterSplashCooldown -= dt;
+  if (foamRingTimer > 0) foamRingTimer -= dt;
   const p = inTractor ? tractor.body.position : playerBody.position;
   const pVel = inTractor ? tractor.body.velocity : playerBody.velocity;
-  const inLakeNow = Math.hypot(p.x, p.z - 156) < 31.2 && p.y < 0.85;
+  const distToLakeCenter = Math.hypot(p.x - LAKE_CENTER_X, p.z - LAKE_CENTER_Z);
+  const inLakeNow = distToLakeCenter < (LAKE_RADIUS - 0.5) && (p.y - PLAYER_SPHERE_R) <= (WATER_LEVEL + 0.18);
+
   if (inLakeNow && !wasInLakeWater) {
-    // Плюх при падении/прыжке в озеро
-    const fallBoost = Math.min(1.6, Math.max(0.85, Math.abs(pVel.y) * 0.14 + 0.7));
-    sfx.splash();
-    spawnWaterSplash(p, 20, fallBoost);
-    waterSplashCooldown = 0.35;
-  } else if (inLakeNow && waterSplashCooldown <= 0 && Math.hypot(pVel.x, pVel.z) > 2.4) {
-    // Лёгкие капли при плавании/беге по воде
-    waterSplashCooldown = 0.28;
-    sfx.splash();
-    spawnWaterSplash(p, 10, 0.85);
+    // Всплеск в момент прыжка/падения в воду (веер мелких белых капель + крупное пенное кольцо)
+    const impactSpeed = Math.abs(pVel.y);
+    if (impactSpeed > 1.8 || !isSwimming) {
+      const fallBoost = Math.min(1.5, Math.max(0.85, impactSpeed * 0.13 + 0.65));
+      sfx.splash();
+      spawnWaterSplash(p, impactSpeed > 3.5 ? 20 : 14, fallBoost);
+      waterSplashCooldown = 0.45;
+      foamRingTimer = 0.28;
+    } else {
+      spawnWaterFoamRing(p.x, p.z, 0.65, 2.4, 0.95, 0.48);
+    }
+  } else if (inLakeNow) {
+    const horizWaterSpd = Math.hypot(pVel.x, pVel.z);
+    if (horizWaterSpd > 0.65 && foamRingTimer <= 0) {
+      foamRingTimer = Math.max(0.20, 0.42 - horizWaterSpd * 0.028);
+      spawnWaterFoamRing(p.x, p.z, 0.55, 2.45, 1.05, 0.48);
+    } else if (isSwimming && foamRingTimer <= 0) {
+      // Редкие тихие круги на воде, когда хряк просто покачивается на месте
+      foamRingTimer = 0.85;
+      spawnWaterFoamRing(p.x, p.z, 0.50, 1.75, 1.15, 0.34);
+    }
   }
   wasInLakeWater = inLakeNow;
 
@@ -6361,6 +6781,15 @@ function triggerJump() {
     }
     return;
   }
+  if (isSwimming) {
+    isSwimming = false;
+    swimJumpGrace = 0.38;
+    playerBody.velocity.y = 10.6;
+    playerLastGrounded = -10;
+    sfx.splash();
+    spawnWaterFoamRing(playerBody.position.x, playerBody.position.z, 0.70, 3.0, 1.0, 0.55);
+    return;
+  }
   if (elapsedTime - playerLastGrounded < 0.24) {
     playerBody.velocity.y = 11.8;
     playerLastGrounded = -10;
@@ -6529,30 +6958,68 @@ function updatePlayer(dt, input) {
   const { mx, mz } = input;
   const moving = Math.hypot(mx, mz) > 0.08;
   const p = playerBody.position;
+  if (swimJumpGrace > 0) swimJumpGrace -= dt;
+
+  // Измеряем реальный рост модели хряка 1 раз после загрузки hryak.glb для точного погружения по шею
+  if (!pigHeightMeasured && playerPig.userData && playerPig.userData.usingGlb) {
+    playerPig.updateMatrixWorld(true);
+    const pigBox = new THREE.Box3().setFromObject(playerPig);
+    const pigSz = new THREE.Vector3();
+    pigBox.getSize(pigSz);
+    if (pigSz.y > 0.6 && pigSz.y < 3.2) {
+      cachedPigWorldHeight = pigSz.y;
+      pigHeightMeasured = true;
+    }
+  }
+
   const carRoofY = resolveCoveredCarCollisions(playerBody, PLAYER_SPHERE_R, !isRagdoll);
   if (carRoofY !== null) playerLastGrounded = elapsedTime;
-  const groundY = carRoofY !== null ? carRoofY : getTerrainHeight(p.x, p.z);
+  const terrainY = getTerrainHeight(p.x, p.z);
+  const groundY = carRoofY !== null ? carRoofY : terrainY;
+
+  // Проверка режима плавания: хряк зашёл в озеро глубже, чем по живот (WATER_LEVEL - terrainY > 0.7)
+  const insideLake = Math.hypot(p.x - LAKE_CENTER_X, p.z - LAKE_CENTER_Z) < (LAKE_RADIUS - 0.35);
+  const waterDepth = insideLake ? (WATER_LEVEL - terrainY) : 0;
+  // Не включаем плавание, если хряк стоит на пирсе/батуте высоко над водой
+  const onDryPierOverLake = Math.abs(p.x) < 2.5 && p.z > 122 && p.z < 146 && p.y > WATER_LEVEL + 0.55;
+  const shouldSwim = !isRagdoll && !onDryPierOverLake && swimJumpGrace <= 0 &&
+    waterDepth > 0.7 && p.y <= (WATER_LEVEL + 0.42);
+  isSwimming = shouldSwim;
+
   const minPlayerY = groundY + PLAYER_SPHERE_R;
-  if (p.y < minPlayerY - 0.02) {
-    p.y = minPlayerY;
-    if (playerBody.velocity.y < 0) playerBody.velocity.y = 0;
-    playerLastGrounded = elapsedTime;
-  } else if (p.y <= minPlayerY + 0.14 && Math.abs(playerBody.velocity.y) < 3.2) {
+  if (!isSwimming) {
+    if (p.y < minPlayerY - 0.02) {
+      p.y = minPlayerY;
+      if (playerBody.velocity.y < 0) playerBody.velocity.y = 0;
+      playerLastGrounded = elapsedTime;
+    } else if (p.y <= minPlayerY + 0.14 && Math.abs(playerBody.velocity.y) < 3.2) {
+      playerLastGrounded = elapsedTime;
+    }
+  } else {
+    // Выталкивающая сила (плавучесть): погружаем корпус по шею, чтобы над водой торчали голова с пятаком, причёска и верх спины
+    const swimBob = Math.sin(elapsedTime * 2.6) * 0.055;
+    const swimSubmerge = cachedPigWorldHeight * 0.56;
+    const targetBodyY = WATER_LEVEL - swimSubmerge + PLAYER_SPHERE_R + swimBob;
+    const errY = targetBodyY - p.y;
+    playerBody.velocity.y += (errY * 9.5 - playerBody.velocity.y * 5.2 + 24.0 * 0.92) * dt;
+    playerBody.velocity.y = Math.max(-5.5, Math.min(5.5, playerBody.velocity.y));
+    if (p.y < minPlayerY) p.y = minPlayerY;
     playerLastGrounded = elapsedTime;
   }
-  const grounded = (elapsedTime - playerLastGrounded) < 0.20;
 
-  // Сжатие-растяжение (squash & stretch) и лёгкая пыль при приземлении на землю
-  if (!playerWasGrounded && grounded && playerPrevVelY < -3.2) {
+  const grounded = !isSwimming && (elapsedTime - playerLastGrounded) < 0.20;
+
+  // Сжатие-растяжение (squash & stretch) и лёгкая пыль при приземлении на сушу
+  if (!isSwimming && !playerWasGrounded && grounded && playerPrevVelY < -3.2) {
     const landStrength = Math.min(1.4, Math.abs(playerPrevVelY) / 11.5);
     if (playerPig.userData && playerPig.userData.triggerLand) {
       playerPig.userData.triggerLand(landStrength);
     }
-    if (landStrength > 0.55) {
+    if (landStrength > 0.55 && !insideLake) {
       spawnBurst(new THREE.Vector3(p.x, Math.max(groundY + 0.04, p.y - PLAYER_SPHERE_R), p.z), 0xeff7dc, 5, 3.0, 0.58);
     }
   }
-  playerWasGrounded = grounded;
+  playerWasGrounded = grounded || isSwimming;
   playerPrevVelY = playerBody.velocity.y;
 
   const sinY = Math.sin(camYaw), cosY = Math.cos(camYaw);
@@ -6574,7 +7041,7 @@ function updatePlayer(dt, input) {
     }
   }
 
-  if (!grounded && p.y > groundY + 2.2) {
+  if (!grounded && !isSwimming && p.y > Math.max(groundY, WATER_LEVEL) + 2.2) {
     airTime += dt;
     const angSpd = playerBody.angularVelocity.length();
     airSpinAccum += (isRagdoll ? angSpd : (moving ? 2.5 : 0)) * dt;
@@ -6603,10 +7070,11 @@ function updatePlayer(dt, input) {
     playerPig.quaternion.copy(playerBody.quaternion);
     playerPig.userData.update(dt, 'ragdoll');
   } else {
-    const moveSpeed = (grounded ? 13.5 : 16.5) * 0.7; // Скорость движения уменьшена на 30%
-    const accel = grounded ? 18 : (moving ? 14.0 : 1.0);
+    const baseMoveSpeed = (grounded || isSwimming ? 13.5 : 16.5) * 0.7; // Базовая скорость хряка
+    const moveSpeed = isSwimming ? baseMoveSpeed * 0.75 : baseMoveSpeed; // В воде замедляем скорость на 25%
+    const accel = isSwimming ? 7.5 : (grounded ? 18 : (moving ? 14.0 : 1.0));
     if (!onSlideNow) {
-      if (grounded || moving) {
+      if (grounded || isSwimming || moving) {
         playerBody.velocity.x += ((moving ? moveX * moveSpeed : 0) - playerBody.velocity.x) * Math.min(1, dt * accel);
         playerBody.velocity.z += ((moving ? moveZ * moveSpeed : 0) - playerBody.velocity.z) * Math.min(1, dt * accel);
       } else {
@@ -6629,24 +7097,41 @@ function updatePlayer(dt, input) {
       if (moving) {
         targetYaw = Math.atan2(moveX, moveZ);
       }
-      const turnRate = grounded ? (dt * 10) : (dt * 5);
+      const turnRate = isSwimming ? (dt * 6.5) : (grounded ? (dt * 10) : (dt * 5));
       playerYaw = lerpAngle(playerYaw, targetYaw, turnRate);
     }
 
     playerPig.position.set(p.x, p.y + PLAYER_VISUAL_Y_OFFSET, p.z);
-    playerPig.rotation.set(0, playerYaw, 0);
+    if (isSwimming) {
+      // Лёгкий подъём головы над водой и плавное покачивание на волнах
+      const wavePitch = -0.17 + Math.sin(elapsedTime * 2.2) * 0.045;
+      const waveRoll = Math.sin(elapsedTime * 3.1) * (moving ? 0.08 : 0.045);
+      playerPig.rotation.order = 'YXZ';
+      playerPig.rotation.set(wavePitch, playerYaw, waveRoll);
+    } else {
+      playerPig.rotation.order = 'XYZ';
+      playerPig.rotation.set(0, playerYaw, 0);
+    }
 
     const horizSpeed = Math.hypot(playerBody.velocity.x, playerBody.velocity.z);
-    let anim = 'idle';
-    if (kickAnimTimer > 0) anim = 'kick';
-    else if (!grounded) anim = 'jump';
-    else if (moving) anim = 'run';
-    else anim = 'idle';
+    if (isSwimming) {
+      // Анимация гребли лапами вместо бега (быстрее при движении, спокойнее на плаву)
+      if (kickAnimTimer > 0) {
+        playerPig.userData.update(dt, 'kick');
+      } else {
+        playerPig.userData.update(dt * (moving ? 0.95 : 0.45), 'walk');
+      }
+    } else {
+      let anim = 'idle';
+      if (kickAnimTimer > 0) anim = 'kick';
+      else if (!grounded) anim = 'jump';
+      else if (moving) anim = 'run';
+      else anim = 'idle';
+      playerPig.userData.update(dt, anim);
+    }
 
-    playerPig.userData.update(dt, anim);
-
-    // Спавн лёгких частиц пыли под копытами при беге (speed > 0.1)
-    if (grounded && horizSpeed > 0.1) {
+    // Спавн лёгких частиц пыли под копытами только на суше (вне воды)
+    if (grounded && !insideLake && horizSpeed > 0.1) {
       hoofDustStepTimer -= dt * (1.0 + horizSpeed * 0.14);
       if (hoofDustStepTimer <= 0) {
         hoofDustStepTimer = 0.24;
@@ -6670,7 +7155,14 @@ function updatePlayer(dt, input) {
     }
   }
 
-  playerPig.userData.updateShadow(groundY + 0.03);
+  if (isSwimming && playerPig.userData && playerPig.userData.contactShadow) {
+    playerPig.userData.contactShadow.visible = false;
+  } else {
+    if (playerPig.userData && playerPig.userData.contactShadow) {
+      playerPig.userData.contactShadow.visible = true;
+    }
+    playerPig.userData.updateShadow(groundY + 0.03);
+  }
 
   p.x = Math.max(-HALF_WORLD + 2.5, Math.min(HALF_WORLD - 2.5, p.x));
   p.z = Math.max(-HALF_WORLD + 2.5, Math.min(HALF_WORLD - 2.5, p.z));
@@ -6844,7 +7336,7 @@ function updateCamera(dt) {
     const dist = nitroActive ? 11.2 : 10.2;
     const trCamX = tPos.x + Math.sin(camYaw) * Math.cos(camPitch) * dist;
     const trCamZ = tPos.z + Math.cos(camYaw) * Math.cos(camPitch) * dist;
-    const trCamMinY = getTerrainHeight(trCamX, trCamZ) + 0.85;
+    const trCamMinY = Math.max(getTerrainHeight(trCamX, trCamZ), WATER_LEVEL) + 0.85;
     smoothCamPos.lerp(new THREE.Vector3(
       trCamX,
       Math.max(trCamMinY, tPos.y + 2.4 + Math.sin(camPitch) * dist),
@@ -6858,7 +7350,7 @@ function updateCamera(dt) {
 
   const p = playerBody.position;
   if (firstPerson) {
-    camera.position.set(p.x, p.y + 0.32 * 1.45, p.z);
+    camera.position.set(p.x, isSwimming ? Math.max(WATER_LEVEL + 0.45, p.y + 0.46) : (p.y + 0.32 * 1.45), p.z);
     camera.rotation.order = 'YXZ';
     camera.rotation.y = camYaw;
     camera.rotation.x = -camPitch;
@@ -6867,7 +7359,7 @@ function updateCamera(dt) {
     const dist = isRagdoll ? CAM_DIST_RAGDOLL : CAM_DIST_NORMAL;
     const pCamX = p.x + Math.sin(camYaw) * Math.cos(camPitch) * dist;
     const pCamZ = p.z + Math.cos(camYaw) * Math.cos(camPitch) * dist;
-    const pCamMinY = getTerrainHeight(pCamX, pCamZ) + 0.55;
+    const pCamMinY = Math.max(getTerrainHeight(pCamX, pCamZ), WATER_LEVEL) + 0.55;
     smoothCamPos.lerp(new THREE.Vector3(
       pCamX,
       Math.max(pCamMinY, p.y + CAM_HEIGHT_OFFSET + Math.sin(camPitch) * dist),
@@ -6997,7 +7489,7 @@ function animate() {
       pt.mesh.position.z += pt.vz * dt;
       const sc = Math.max(0.01, (pt.life / pt.maxLife) * pt.baseScale);
       pt.mesh.scale.set(sc * 0.85, sc * 1.15, sc * 0.85);
-      if (pt.life <= 0 || (pt.vy < 0 && pt.mesh.position.y <= 0.15)) {
+      if (pt.life <= 0 || (pt.vy < 0 && pt.mesh.position.y <= WATER_LEVEL)) {
         scene.remove(pt.mesh);
         particles.splice(i, 1);
       }
