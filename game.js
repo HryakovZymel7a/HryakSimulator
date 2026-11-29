@@ -397,20 +397,22 @@ const texRamp = makeSoftTex(256, (ctx, s) => {
 const canvas = document.getElementById('game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.setPixelRatio(isMobile ? Math.min(window.devicePixelRatio || 1, 0.95) : Math.min(window.devicePixelRatio || 1, 1.25));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.BasicShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 if ('SRGBColorSpace' in THREE) renderer.outputColorSpace = THREE.SRGBColorSpace;
 else renderer.outputEncoding = THREE.sRGBEncoding;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xcce7ff);
-// Лёгкий атмосферный туман на горизонте — мягко окутывает дальние горные хребты
-scene.fog = new THREE.FogExp2(0xd6ecff, 0.0022);
+scene.background = new THREE.Color(0xcfeaff);
+// Мягкая атмосферная дымка, скрывающая дальние границы прорисовки
+scene.fog = new THREE.FogExp2(0xcfeaff, isMobile ? 0.0046 : 0.0034);
 
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.22, 720);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.22, isMobile ? 195 : 280);
+camera.far = isMobile ? 195 : 280;
+camera.updateProjectionMatrix();
 
 // Чистое реалистичное голубое небо с мягкими объёмными облаками высоко наверху (без гигантских деревьев HDRI)
 const sunDir = new THREE.Vector3(0.52, 0.68, 0.42).normalize();
@@ -503,7 +505,7 @@ const skyMat = new THREE.ShaderMaterial({
     }
   `,
 });
-const skyDome = new THREE.Mesh(new THREE.SphereGeometry(620, 24, 16), skyMat);
+const skyDome = new THREE.Mesh(new THREE.SphereGeometry(185, 24, 16), skyMat);
 scene.add(skyDome);
 
 const hemiLight = new THREE.HemisphereLight(0xdff3ff, 0x4d7334, 0.82);
@@ -570,19 +572,18 @@ scene.add(hemiLight);
   );
 })();
 const sun = new THREE.DirectionalLight(0xfff2d6, 1.35);
-sun.position.copy(sunDir).multiplyScalar(95);
+sun.position.copy(sunDir).multiplyScalar(85);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(isMobile ? 512 : 1024, isMobile ? 512 : 1024);
 sun.shadow.camera.near = 15;
-sun.shadow.camera.far = 210;
-const shD = isMobile ? 54 : 70;
+sun.shadow.camera.far = 145;
+const shD = 42;
 sun.shadow.camera.left = -shD;
 sun.shadow.camera.right = shD;
 sun.shadow.camera.top = shD;
 sun.shadow.camera.bottom = -shD;
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.05;
-sun.shadow.radius = 3.0;
 scene.add(sun);
 scene.add(sun.target);
 
@@ -615,7 +616,67 @@ world.addContactMaterial(new CANNON.ContactMaterial(matVehicle, matProp,    { fr
 world.addContactMaterial(new CANNON.ContactMaterial(matVehicle, matVehicle, { friction: 0.25, restitution: 0.25 }));
 
 function stdMat(color, roughness = 0.78, metalness = 0.04) {
+  if (isMobile) {
+    return new THREE.MeshLambertMaterial({ color });
+  }
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
+}
+
+// Конвертирует любой материал модели окружения в лёгкий MeshLambertMaterial на мобильных устройствах
+// (сохраняет map с SRGBColorSpace, color, emissive, alphaTest, side и отключает normal/roughness/metalness/ao карты)
+function convertToMobileLambert(srcMat) {
+  if (!isMobile || !srcMat) return srcMat;
+  if (srcMat.isMeshLambertMaterial || srcMat.isMeshBasicMaterial || srcMat.isShaderMaterial) {
+    if (srcMat.map) setSRGBTex(srcMat.map);
+    srcMat.normalMap = null;
+    srcMat.roughnessMap = null;
+    srcMat.metalnessMap = null;
+    srcMat.aoMap = null;
+    return srcMat;
+  }
+  if (srcMat.map) setSRGBTex(srcMat.map);
+  const opts = {
+    name: srcMat.name || '',
+    color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
+    map: srcMat.map || null,
+    emissive: srcMat.emissive ? srcMat.emissive.clone() : new THREE.Color(0x000000),
+    emissiveIntensity: srcMat.emissiveIntensity !== undefined ? srcMat.emissiveIntensity : 1.0,
+    alphaMap: srcMat.alphaMap || null,
+    alphaTest: srcMat.alphaTest || 0,
+    transparent: Boolean(srcMat.transparent),
+    opacity: srcMat.opacity !== undefined ? srcMat.opacity : 1.0,
+    depthWrite: srcMat.depthWrite !== undefined ? srcMat.depthWrite : true,
+    side: srcMat.side !== undefined ? srcMat.side : THREE.FrontSide,
+    vertexColors: Boolean(srcMat.vertexColors),
+    polygonOffset: Boolean(srcMat.polygonOffset),
+    polygonOffsetFactor: srcMat.polygonOffsetFactor || 0,
+    polygonOffsetUnits: srcMat.polygonOffsetUnits || 0,
+  };
+  const lambert = new THREE.MeshLambertMaterial(opts);
+  lambert.needsUpdate = true;
+  return lambert;
+}
+
+function makeLightMat(opts) {
+  if (isMobile) {
+    const lamOpts = {};
+    if (opts.color !== undefined) lamOpts.color = opts.color;
+    if (opts.map !== undefined) lamOpts.map = opts.map;
+    if (opts.emissive !== undefined) lamOpts.emissive = opts.emissive;
+    if (opts.emissiveIntensity !== undefined) lamOpts.emissiveIntensity = opts.emissiveIntensity;
+    if (opts.transparent !== undefined) lamOpts.transparent = opts.transparent;
+    if (opts.opacity !== undefined) lamOpts.opacity = opts.opacity;
+    if (opts.depthWrite !== undefined) lamOpts.depthWrite = opts.depthWrite;
+    if (opts.alphaTest !== undefined) lamOpts.alphaTest = opts.alphaTest;
+    if (opts.alphaMap !== undefined) lamOpts.alphaMap = opts.alphaMap;
+    if (opts.side !== undefined) lamOpts.side = opts.side;
+    if (opts.vertexColors !== undefined) lamOpts.vertexColors = opts.vertexColors;
+    if (opts.polygonOffset !== undefined) lamOpts.polygonOffset = opts.polygonOffset;
+    if (opts.polygonOffsetFactor !== undefined) lamOpts.polygonOffsetFactor = opts.polygonOffsetFactor;
+    if (opts.polygonOffsetUnits !== undefined) lamOpts.polygonOffsetUnits = opts.polygonOffsetUnits;
+    return new THREE.MeshLambertMaterial(lamOpts);
+  }
+  return new THREE.MeshStandardMaterial(opts);
 }
 
 // ----------------------------------------------------------------------------
@@ -728,7 +789,7 @@ const particleGeo = new THREE.DodecahedronGeometry(0.18, 0);
 const splinterGeo = new THREE.BoxGeometry(0.38, 0.08, 0.12);
 // Мелкие полупрозрачные белые капли воды (opacity: 0.55, размер 0.06) — вылетают веером только при прыжке в воду
 const waterDropGeo = new THREE.SphereGeometry(0.06, 6, 5);
-const waterDropMat = new THREE.MeshStandardMaterial({
+const waterDropMat = makeLightMat({
   color: 0xffffff,
   roughness: 0.12,
   metalness: 0.04,
@@ -838,7 +899,7 @@ function spawnWaterSplash(pos, count = 16, intensity = 1.0) {
 }
 
 function spawnBurst(pos, colorHex, count = 10, speed = 8, scaleMul = 1, isSplinter = false) {
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = makeLightMat({
     color: colorHex,
     roughness: isSplinter ? 0.8 : 0.4,
     emissive: isSplinter ? 0x000000 : colorHex,
@@ -1091,14 +1152,20 @@ function loadModel(filename) {
             resolve(null);
             return;
           }
+          const isMajorBuilding = /building-|water-tower|windmill/i.test(filename);
           root.traverse((obj) => {
             if (obj.isMesh) {
-              obj.castShadow = true;
+              obj.castShadow = isMajorBuilding;
               obj.receiveShadow = true;
-              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-              for (const m of mats) {
-                if (!m) continue;
-                if (m.map) setSRGBTex(m.map);
+              if (Array.isArray(obj.material)) {
+                obj.material = obj.material.map((m) => {
+                  if (!m) return m;
+                  if (m.map) setSRGBTex(m.map);
+                  return isMobile ? convertToMobileLambert(m) : m;
+                });
+              } else if (obj.material) {
+                if (obj.material.map) setSRGBTex(obj.material.map);
+                if (isMobile) obj.material = convertToMobileLambert(obj.material);
               }
             }
           });
@@ -1192,9 +1259,10 @@ function placeKenneyModel({
       applyPBRToKenneyModel(inner, finalSize, pbrStyle, pbrTint);
     }
 
+    const isMajorStructure = /building-|water-tower|windmill/i.test(filename);
     model.traverse((obj) => {
       if (obj.isMesh) {
-        obj.castShadow = true;
+        obj.castShadow = isMajorStructure && !obj.userData.noShadowCast;
         obj.receiveShadow = true;
       }
     });
@@ -1291,17 +1359,26 @@ function loadPBRMaterial(prefix, repeatX, repeatY, options = {}) {
   const key = `${prefix}|${repeatX}x${repeatY}|${roughness}|${metalness}|${envMapIntensity}|${polygonOffset}:${polygonOffsetFactor}:${polygonOffsetUnits}|${useNormal}|${useRoughness}|${useMetalness}|${normalScale}|${color}|${side}`;
   if (pbrMaterialCache.has(key)) return pbrMaterialCache.get(key);
 
-  const mat = new THREE.MeshStandardMaterial({
-    color,
-    map: fallbackMap || null,
-    roughness: fallbackRoughness,
-    metalness: useMetalness ? Math.max(0.5, metalness) : metalness,
-    envMapIntensity,
-    polygonOffset,
-    polygonOffsetFactor,
-    polygonOffsetUnits,
-    side,
-  });
+  const mat = isMobile
+    ? new THREE.MeshLambertMaterial({
+        color,
+        map: fallbackMap || null,
+        polygonOffset,
+        polygonOffsetFactor,
+        polygonOffsetUnits,
+        side,
+      })
+    : new THREE.MeshStandardMaterial({
+        color,
+        map: fallbackMap || null,
+        roughness: fallbackRoughness,
+        metalness: useMetalness ? Math.max(0.5, metalness) : metalness,
+        envMapIntensity,
+        polygonOffset,
+        polygonOffsetFactor,
+        polygonOffsetUnits,
+        side,
+      });
   pbrMaterialCache.set(key, mat);
 
   const colorUrl = `${TEXTURE_DIR}${prefix}_Color.jpg`;
@@ -1309,18 +1386,23 @@ function loadPBRMaterial(prefix, repeatX, repeatY, options = {}) {
   const roughUrl = `${TEXTURE_DIR}${prefix}_Roughness.jpg`;
   const metalUrl = `${TEXTURE_DIR}${prefix}_Metalness.jpg`;
 
+  // На мобильных подключаем только диффузную карту Color (без normalMap, roughnessMap и metalnessMap)
   Promise.all([
     loadCachedRawTexture(colorUrl),
-    useNormal ? loadCachedRawTexture(normalUrl) : Promise.resolve(null),
-    useRoughness ? loadCachedRawTexture(roughUrl) : Promise.resolve(null),
-    useMetalness ? loadCachedRawTexture(metalUrl) : Promise.resolve(null),
+    (!isMobile && useNormal) ? loadCachedRawTexture(normalUrl) : Promise.resolve(null),
+    (!isMobile && useRoughness) ? loadCachedRawTexture(roughUrl) : Promise.resolve(null),
+    (!isMobile && useMetalness) ? loadCachedRawTexture(metalUrl) : Promise.resolve(null),
   ]).then(([rawColor, rawNormal, rawRough, rawMetal]) => {
     let changed = false;
     if (rawColor) {
       const cTex = configurePBRTexture(rawColor, repeatX, repeatY, true);
-      if (cTex) { mat.map = cTex; mat.roughness = roughness; changed = true; }
+      if (cTex) {
+        mat.map = cTex;
+        if ('roughness' in mat) mat.roughness = roughness;
+        changed = true;
+      }
     }
-    if (rawNormal) {
+    if (!isMobile && rawNormal) {
       const nTex = configurePBRTexture(rawNormal, repeatX, repeatY, false);
       if (nTex) {
         mat.normalMap = nTex;
@@ -1328,14 +1410,14 @@ function loadPBRMaterial(prefix, repeatX, repeatY, options = {}) {
         changed = true;
       }
     }
-    if (rawRough) {
+    if (!isMobile && rawRough) {
       const rTex = configurePBRTexture(rawRough, repeatX, repeatY, false);
       if (rTex) {
         mat.roughnessMap = rTex;
         changed = true;
       }
     }
-    if (rawMetal) {
+    if (!isMobile && rawMetal) {
       const mTex = configurePBRTexture(rawMetal, repeatX, repeatY, false);
       if (mTex) {
         mat.metalnessMap = mTex;
@@ -1513,7 +1595,7 @@ function getWorldPBRMaterials() {
       normalScale: 0.62,
     }),
     // Яркое голубое глянцевое стекло с тёплым свечением (emissive: 0x66aaff, emissiveIntensity: 0.6)
-    glassWindow: new THREE.MeshStandardMaterial({
+    glassWindow: makeLightMat({
       color: 0x70d6ff,
       emissive: new THREE.Color(0x66aaff),
       emissiveIntensity: 0.6,
@@ -1526,7 +1608,7 @@ function getWorldPBRMaterials() {
       polygonOffsetUnits: -1,
     }),
     // Тёплое голубовато-золотистое жилое стекло для оживления окон на домах
-    warmGlassWindow: new THREE.MeshStandardMaterial({
+    warmGlassWindow: makeLightMat({
       color: 0x9ae2ff,
       emissive: new THREE.Color(0x66aaff),
       emissiveIntensity: 0.6,
@@ -1539,7 +1621,7 @@ function getWorldPBRMaterials() {
       polygonOffsetUnits: -1,
     }),
     // Контрастные светлые оконные рамы и подоконники
-    windowFrame: new THREE.MeshStandardMaterial({
+    windowFrame: makeLightMat({
       color: 0xf7f1e3,
       roughness: 0.55,
       metalness: 0.05,
@@ -1549,7 +1631,7 @@ function getWorldPBRMaterials() {
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     }),
-    windowMullion: new THREE.MeshStandardMaterial({
+    windowMullion: makeLightMat({
       color: 0x3b302a,
       roughness: 0.65,
       metalness: 0.08,
@@ -2047,8 +2129,9 @@ function addContrastingWindowsToHouse(innerRoot, finalSize, houseSeed = 0) {
     wg.add(pane, vMullion, hMullion, topBar, botBar, leftBar, rightBar);
     wg.traverse((o) => {
       if (o.isMesh) {
-        o.castShadow = true;
+        o.castShadow = false;
         o.receiveShadow = true;
+        o.userData.noShadowCast = true;
       }
     });
     return wg;
@@ -2336,7 +2419,32 @@ function applyPBRToKenneyModel(innerRoot, finalSize, style, tintHex = 0xffffff) 
 const gltfPlantCache = new Map(); // filename -> Promise<Array<Array<{ geometry, material }>> | null>
 
 function prepareFoliageMaterial(srcMat) {
-  if (!srcMat) return new THREE.MeshStandardMaterial({ color: 0x5da844, roughness: 0.85, side: THREE.DoubleSide });
+  if (!srcMat) {
+    return makeLightMat({ color: 0x5da844, roughness: 0.85, side: THREE.DoubleSide });
+  }
+  if (isMobile) {
+    if (srcMat.map) {
+      setSRGBTex(srcMat.map);
+      srcMat.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
+    }
+    const col = srcMat.color ? srcMat.color.clone() : new THREE.Color(0x63ad44);
+    const lum = 0.299 * col.r + 0.587 * col.g + 0.114 * col.b;
+    if (lum < 0.25) col.setHex(0x63ad44);
+    const lam = new THREE.MeshLambertMaterial({
+      color: col,
+      map: srcMat.map || null,
+      emissive: srcMat.emissive ? srcMat.emissive.clone() : new THREE.Color(0x000000),
+      emissiveIntensity: srcMat.emissiveIntensity !== undefined ? srcMat.emissiveIntensity : 1.0,
+      alphaMap: srcMat.alphaMap || null,
+      alphaTest: 0.5,
+      side: THREE.DoubleSide,
+      transparent: false,
+      depthWrite: true,
+      vertexColors: false,
+    });
+    lam.needsUpdate = true;
+    return lam;
+  }
   const mat = srcMat.clone();
   if (mat.map) {
     setSRGBTex(mat.map);
@@ -2643,7 +2751,7 @@ function buildMountainRidgeRing() {
 
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-  const mountainMat = new THREE.MeshStandardMaterial({
+  const mountainMat = makeLightMat({
     color: 0xffffff,
     vertexColors: true,
     roughness: 0.90,
@@ -2651,8 +2759,8 @@ function buildMountainRidgeRing() {
     envMapIntensity: 0.9,
   });
 
-  // Карта рельефа скал Rock030_1K-JPG_NormalGL.jpg (+ шероховатость Rock030_1K-JPG_Roughness.jpg)
-  Promise.all([
+  // Карта рельефа скал Rock030_1K-JPG_NormalGL.jpg (+ шероховатость) — только на ПК
+  if (!isMobile) Promise.all([
     loadCachedRawTexture(`${TEXTURE_DIR}Rock030_1K-JPG_NormalGL.jpg`),
     loadCachedRawTexture(`${TEXTURE_DIR}Rock030_1K-JPG_Roughness.jpg`),
   ]).then(([rawNorm, rawRough]) => {
@@ -2808,7 +2916,7 @@ function buildWorld() {
     const rimCrownGeo = new THREE.ConeGeometry(2.4, 5.6, 8);
     rimCrownGeo.translate(0, 5.4, 0);
     const rimTrunkInst = new THREE.InstancedMesh(rimTrunkGeo, stdMat(0x6e4324, 0.9), RIM_TREE_COUNT);
-    const rimCrownInst = new THREE.InstancedMesh(rimCrownGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 }), RIM_TREE_COUNT);
+    const rimCrownInst = new THREE.InstancedMesh(rimCrownGeo, makeLightMat({ color: 0xffffff, roughness: 0.84 }), RIM_TREE_COUNT);
     rimTreeTransforms.forEach((t, i) => {
       const sc = t.sy / 9.0;
       rimDummy.position.set(t.x, t.y, t.z);
@@ -2959,7 +3067,7 @@ function buildWorld() {
     noTreeZones.push({ x, z, r: 6.5 });
     const m = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.9, 7.6), getWorldPBRMaterials().metalContainer(colorHex));
     m.position.set(x, yBase + 1.45, z); m.rotation.y = yaw;
-    m.castShadow = true; m.receiveShadow = true;
+    m.castShadow = false; m.receiveShadow = true;
     scene.add(m);
     const body = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(x, yBase + 1.45, z) });
     body.quaternion.setFromEuler(0, yaw, 0);
@@ -2973,9 +3081,9 @@ function buildWorld() {
     const g = new THREE.Group();
     g.position.set(x, 0, z); g.rotation.y = yaw;
     const bodyMesh = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 6.2, 16), stdMat(0xb8c2cc, 0.35, 0.55));
-    bodyMesh.position.y = 3.1; bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
+    bodyMesh.position.y = 3.1; bodyMesh.castShadow = false; bodyMesh.receiveShadow = true;
     const dome = new THREE.Mesh(new THREE.SphereGeometry(2.3, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), stdMat(0xd97a26, 0.45, 0.3));
-    dome.position.y = 6.2; dome.castShadow = true;
+    dome.position.y = 6.2; dome.castShadow = false; dome.receiveShadow = true;
     g.add(bodyMesh, dome);
     scene.add(g);
     const body = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(x, 3.4, z) });
@@ -3064,12 +3172,12 @@ function buildWorld() {
       const a = (i / 6) * Math.PI * 2;
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, legH, 8), trampolineMetalMat);
       leg.position.set(Math.cos(a) * (radius - 0.25), 0.80 - legH * 0.5, Math.sin(a) * (radius - 0.25));
-      leg.castShadow = !isMobile;
+      leg.castShadow = false; leg.receiveShadow = true;
       g.add(leg);
     }
     const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.26, 10, 24), trampolineMetalMat);
     rim.rotation.x = Math.PI / 2; rim.position.y = 0.82;
-    rim.castShadow = true; rim.receiveShadow = true;
+    rim.castShadow = false; rim.receiveShadow = true;
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(radius - 0.12, radius - 0.12, 0.14, 24), trampolineRubberMat);
     pad.position.y = 0.80; pad.receiveShadow = true;
     g.add(rim, pad);
@@ -3099,7 +3207,7 @@ function buildWorld() {
     const deckMat = useWoodDeck ? rampWoodMat : skateRampConcreteMat;
     const deck = new THREE.Mesh(new THREE.BoxGeometry(width, thickness, length), deckMat);
     deck.position.y = cy; deck.rotation.x = angle;
-    deck.castShadow = true; deck.receiveShadow = true;
+    deck.castShadow = false; deck.receiveShadow = true;
     rg.add(deck);
 
     // Металлические бортики (Metal041B) с обеих сторон каждой рампы/трамплина
@@ -3107,7 +3215,7 @@ function buildWorld() {
       const curb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.62, length), skateRailMetalMat);
       curb.position.set(sx, cy + 0.22, 0);
       curb.rotation.x = angle;
-      curb.castShadow = !isMobile; curb.receiveShadow = true;
+      curb.castShadow = false; curb.receiveShadow = true;
       rg.add(curb);
     }
 
@@ -3137,7 +3245,7 @@ function buildWorld() {
       wUv.needsUpdate = true;
     }
     const baseMesh = new THREE.Mesh(wedgeGeo, rampBaseConcreteMat);
-    baseMesh.castShadow = !isMobile;
+    baseMesh.castShadow = false;
     baseMesh.receiveShadow = true;
     rg.add(baseMesh);
 
@@ -3294,12 +3402,12 @@ function buildWorld() {
     stairGroup.position.set(tx, 0, stairZ);
     const stairMesh = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.45, stairLen), stairWoodMat);
     stairMesh.position.y = stairY; stairMesh.rotation.x = -stairAng;
-    stairMesh.castShadow = true; stairMesh.receiveShadow = true;
+    stairMesh.castShadow = false; stairMesh.receiveShadow = true;
     stairGroup.add(stairMesh);
     for (const sx of [-1.8, 1.8]) {
       const sRail = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.65, stairLen), sideMetalMat);
       sRail.position.set(sx, stairY + 0.28, 0); sRail.rotation.x = -stairAng;
-      sRail.castShadow = !isMobile;
+      sRail.castShadow = false; sRail.receiveShadow = true;
       stairGroup.add(sRail);
     }
     // Бетонное основание-клин под заездом (Concrete042C)
@@ -3336,7 +3444,7 @@ function buildWorld() {
     const sg = new THREE.Group();
     sg.position.set(slideX, slideY, tz); sg.rotation.z = -slideAng;
     const chuteFloor = new THREE.Mesh(new THREE.BoxGeometry(slideLen, 0.35, slideW), slideConcreteMat);
-    chuteFloor.castShadow = true; chuteFloor.receiveShadow = true;
+    chuteFloor.castShadow = false; chuteFloor.receiveShadow = true;
     const wallL = new THREE.Mesh(new THREE.BoxGeometry(slideLen, 0.95, 0.26), sideMetalMat);
     wallL.position.set(0, 0.45, -slideW / 2 - 0.1);
     const wallR = new THREE.Mesh(new THREE.BoxGeometry(slideLen, 0.95, 0.26), sideMetalMat);
@@ -3382,7 +3490,7 @@ function buildWorld() {
   // Фермерский двор
   const farmYard = new THREE.Mesh(
     new THREE.CylinderGeometry(32, 33, 0.06, 28),
-    new THREE.MeshStandardMaterial({ map: texPlaza, roughness: 0.9 })
+    makeLightMat({ map: texPlaza, roughness: 0.9 })
   );
   farmYard.position.set(0, 0.02, -140);
   farmYard.receiveShadow = true;
@@ -3436,9 +3544,9 @@ function buildWorld() {
         const blade = new THREE.Group();
         blade.rotation.z = (i * Math.PI) / 2;
         const spar = new THREE.Mesh(new THREE.BoxGeometry(0.28, 10.6, 0.24), sailWood);
-        spar.position.y = 5.3; spar.castShadow = true;
+        spar.position.y = 5.3; spar.castShadow = false;
         const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.65, 8.2, 0.10), sailCloth);
-        cloth.position.set(0.75, 6.1, 0.06); cloth.castShadow = true;
+        cloth.position.set(0.75, 6.1, 0.06); cloth.castShadow = false;
         blade.add(spar, cloth);
         hub.add(blade);
       }
@@ -3468,7 +3576,7 @@ function buildWorld() {
 
   // Лабиринт из тюков сена на ферме (0, -124)
   (function createHayMaze() {
-    const hayWallMat = new THREE.MeshStandardMaterial({
+    const hayWallMat = makeLightMat({
       map: makeWoodWallTex('#e6bf53', '#b58d28', '#f7d877', 4, 2),
       roughness: 0.92,
     });
@@ -3484,7 +3592,7 @@ function buildWorld() {
     ];
     for (const [hx, hz, hw, hh, hd] of walls) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(hw, hh, hd), hayWallMat);
-      m.position.set(hx, hh / 2, hz); m.castShadow = true; m.receiveShadow = true;
+      m.position.set(hx, hh / 2, hz); m.castShadow = false; m.receiveShadow = true;
       scene.add(m);
       const b = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(hx, hh / 2, hz) });
       b.addShape(new CANNON.Box(new CANNON.Vec3(hw / 2, hh / 2, hd / 2)));
@@ -3554,7 +3662,7 @@ function buildWorld() {
     // Бетонный фундамент под каркасом (Concrete042C_1K-JPG)
     const foundation = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.36, 7.8), slabConcreteMat);
     foundation.position.y = 0.18;
-    foundation.castShadow = !isMobile;
+    foundation.castShadow = false;
     foundation.receiveShadow = true;
     sg.add(foundation);
 
@@ -3563,7 +3671,7 @@ function buildWorld() {
       const y = tier * 4.2;
       const deck = new THREE.Mesh(new THREE.BoxGeometry(10, 0.38, 7), slabConcreteMat);
       deck.position.y = y;
-      deck.castShadow = true;
+      deck.castShadow = false;
       deck.receiveShadow = true;
       sg.add(deck);
 
@@ -3571,7 +3679,7 @@ function buildWorld() {
       for (const bz of [-3.2, 3.2]) {
         const longBeam = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.28, 0.26), beamWoodMat);
         longBeam.position.set(0, y - 0.33, bz);
-        longBeam.castShadow = !isMobile;
+        longBeam.castShadow = false;
         longBeam.receiveShadow = true;
         sg.add(longBeam);
       }
@@ -3579,7 +3687,7 @@ function buildWorld() {
       for (const bx of [-4.7, 0, 4.7]) {
         const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 6.4), beamWoodMat);
         crossBeam.position.set(bx, y - 0.33, 0);
-        crossBeam.castShadow = !isMobile;
+        crossBeam.castShadow = false;
         crossBeam.receiveShadow = true;
         sg.add(crossBeam);
       }
@@ -3594,7 +3702,7 @@ function buildWorld() {
       for (const pz of [-3.2, 3.2]) {
         const pole = new THREE.Mesh(new THREE.BoxGeometry(0.32, 9.6, 0.32), pillarWoodMat);
         pole.position.set(px, 4.8, pz);
-        pole.castShadow = true;
+        pole.castShadow = false;
         pole.receiveShadow = true;
         sg.add(pole);
       }
@@ -3673,7 +3781,7 @@ function buildWorld() {
   for (let i = 0; i < 3; i++) {
     const px = 128 + i * 3.4, pz = -22;
     const pipe = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 4.2, 14, 1, true), pipeMat);
-    pipe.rotation.z = Math.PI / 2; pipe.position.set(px, 1.15, pz); pipe.castShadow = true;
+    pipe.rotation.z = Math.PI / 2; pipe.position.set(px, 1.15, pz); pipe.castShadow = false; pipe.receiveShadow = true;
     scene.add(pipe);
     const pb = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(px, 1.15, pz) });
     pb.addShape(new CANNON.Box(new CANNON.Vec3(2.1, 1.15, 1.15)));
@@ -3821,7 +3929,7 @@ function buildWorld() {
       normalScale: 0.65,
     });
     const pier = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.35, 22), pierDeckMat);
-    pier.position.set(0, 0.65, 134); pier.castShadow = true; pier.receiveShadow = true;
+    pier.position.set(0, 0.65, 134); pier.castShadow = false; pier.receiveShadow = true;
     scene.add(pier);
 
     for (let z = 124; z <= 144; z += 5) {
@@ -3830,7 +3938,7 @@ function buildWorld() {
         const postTop = 0.85;
         const postH = Math.max(1.2, postTop - bedY);
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, postH, 8), pierPostMat);
-        post.position.set(sx, bedY + postH * 0.5, z); post.castShadow = !isMobile;
+        post.position.set(sx, bedY + postH * 0.5, z); post.castShadow = false;
         scene.add(post);
       }
     }
@@ -3865,11 +3973,11 @@ function buildWorld() {
       // Деревянный лежак (Planks039) на 4 ножках + наклонная спинка + матрас
       const frame = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.10, 2.05), loungerWoodMat);
       frame.position.set(0, 0.36, 0);
-      frame.castShadow = !isMobile; frame.receiveShadow = true;
+      frame.castShadow = false; frame.receiveShadow = true;
       const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.10, 0.82), loungerWoodMat);
       backrest.position.set(0, 0.62, -0.78);
       backrest.rotation.x = 0.56;
-      backrest.castShadow = !isMobile; backrest.receiveShadow = true;
+      backrest.castShadow = false; backrest.receiveShadow = true;
       const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.07, 1.32), cushionMat);
       cushion.position.set(0, 0.44, 0.25);
       g.add(frame, backrest, cushion);
@@ -3886,14 +3994,14 @@ function buildWorld() {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 2.85, 8), loungerWoodMat);
       pole.position.set(1.05, 1.38, -0.35);
       pole.rotation.z = 0.08;
-      pole.castShadow = !isMobile;
+      pole.castShadow = false;
       const canopy = new THREE.Mesh(
         new THREE.ConeGeometry(1.75, 0.58, 8),
         stdMat(umbrellaColor, 0.72, 0.02)
       );
       canopy.position.set(0.94, 2.75, -0.35);
       canopy.rotation.z = 0.08;
-      canopy.castShadow = !isMobile; canopy.receiveShadow = true;
+      canopy.castShadow = false; canopy.receiveShadow = true;
       g.add(pole, canopy);
 
       scene.add(g);
@@ -3944,7 +4052,7 @@ function buildWorld() {
     // Металлические бортики безопасности по краям полутрубы (Metal041B)
     for (const sz of [-width / 2 - 0.3, width / 2 + 0.3]) {
       const wall = new THREE.Mesh(new THREE.BoxGeometry(22, 6.8, 0.4), railMat);
-      wall.position.set(cx, 3.4, cz + sz); wall.castShadow = true; wall.receiveShadow = true;
+      wall.position.set(cx, 3.4, cz + sz); wall.castShadow = false; wall.receiveShadow = true;
       scene.add(wall);
     }
 
@@ -3959,7 +4067,7 @@ function buildWorld() {
       const m = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.45, width), deckMat);
       m.position.set(px, py, cz);
       m.rotation.z = theta;
-      m.castShadow = true; m.receiveShadow = true;
+      m.castShadow = false; m.receiveShadow = true;
       scene.add(m);
 
       // Массивный бетонный блок-подпорка под каждым приподнятым сегментом дуги (уходит в землю)
@@ -3985,7 +4093,7 @@ function buildWorld() {
       const deckBlockH = rimY + 0.5;
       const deckBlock = new THREE.Mesh(new THREE.BoxGeometry(2.6, deckBlockH, width), rampBaseConcreteMat);
       deckBlock.position.set(cx + side * (rimX + 1.25), deckBlockH * 0.5 - 0.5, cz);
-      deckBlock.castShadow = !isMobile; deckBlock.receiveShadow = true;
+      deckBlock.castShadow = false; deckBlock.receiveShadow = true;
       scene.add(deckBlock);
 
       const deckBody = new CANNON.Body({
@@ -4000,7 +4108,7 @@ function buildWorld() {
       const coping = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, width + 0.6, 12), railMat);
       coping.rotation.x = Math.PI / 2;
       coping.position.set(cx + side * rimX, rimY + 0.12, cz);
-      coping.castShadow = true;
+      coping.castShadow = false; coping.receiveShadow = true;
       scene.add(coping);
     }
   })();
@@ -4050,7 +4158,7 @@ function buildWorld() {
     normalScale: 0.75,
   });
   const rockInst = new THREE.InstancedMesh(rockGeo, rockInstMat, ROCK_COUNT);
-  rockInst.castShadow = false; rockInst.receiveShadow = !isMobile;
+  rockInst.castShadow = false; rockInst.receiveShadow = true;
 
   let placed = 0, tries = 0;
   while (placed < ROCK_COUNT && tries < ROCK_COUNT * 8) {
@@ -4085,9 +4193,9 @@ function buildWorld() {
     crownGeo.translate(0, 4.5, 0);
 
     const trunkInst = new THREE.InstancedMesh(trunkGeo, stdMat(0x784c2c, 0.9), TREE_TOTAL);
-    const crownInst = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), TREE_TOTAL);
-    trunkInst.castShadow = true; trunkInst.receiveShadow = true;
-    crownInst.castShadow = true; crownInst.receiveShadow = true;
+    const crownInst = new THREE.InstancedMesh(crownGeo, makeLightMat({ color: 0xffffff, roughness: 0.82 }), TREE_TOTAL);
+    trunkInst.castShadow = false; trunkInst.receiveShadow = true;
+    crownInst.castShadow = false; crownInst.receiveShadow = true;
 
     let cnt = 0, tr = 0;
     treePositions.length = 0;
@@ -4121,7 +4229,7 @@ function buildWorld() {
     const grassBladeGeo = new THREE.ConeGeometry(0.16, 0.55, 4);
     grassBladeGeo.translate(0, 0.25, 0);
     const GRASS_COUNT = isMobile ? 500 : 800;
-    const grassInst = new THREE.InstancedMesh(grassBladeGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), GRASS_COUNT);
+    const grassInst = new THREE.InstancedMesh(grassBladeGeo, makeLightMat({ color: 0xffffff, roughness: 0.85 }), GRASS_COUNT);
     let cnt = 0, tr = 0;
     while (cnt < GRASS_COUNT && tr < GRASS_COUNT * 6) {
       tr++;
@@ -4238,7 +4346,7 @@ function buildWorld() {
         spawnFallbackTreesAndBushes();
         return;
       }
-      buildInstancedPlantGroup(variants, pineTransforms, { castShadow: !isMobile, receiveShadow: false });
+      buildInstancedPlantGroup(variants, pineTransforms, { castShadow: false, receiveShadow: true });
     });
   })();
 
@@ -4349,7 +4457,7 @@ const debrisList = [];
 function spawnDebrisPiece(mesh, pos, quat, mass, impulse, angVel) {
   mesh.position.copy(pos);
   mesh.quaternion.copy(quat);
-  mesh.castShadow = true; mesh.receiveShadow = true;
+  mesh.castShadow = false; mesh.receiveShadow = true;
   scene.add(mesh);
 
   const box = new THREE.Box3().setFromObject(mesh);
@@ -4429,7 +4537,7 @@ function clearAndSpawnBreakables() {
   function registerBreakable(kind, group, x, y, z, yaw, halfExtents) {
     const gy = getTerrainHeight(x, z);
     group.position.set(x, gy, z); group.rotation.y = yaw;
-    group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    group.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
     scene.add(group);
 
     const sensorBody = new CANNON.Body({ mass: 0, material: matWorld, position: new CANNON.Vec3(x, gy + y, z) });
@@ -4691,23 +4799,23 @@ function loadNormalizedGltfTemplate(filename, targetSize = 1.0, scaleMode = 'hei
           orient.position.y -= groundAligned ? scaledBox.min.y : center.y;
 
           const isBush = /bush/i.test(filename);
-          const isSmallClutter = /cardboard_box|trashbag|wheel_rim|old_tyre|cement_bag/i.test(filename);
           wrapper.traverse((obj) => {
             if (!obj.isMesh) return;
-            obj.castShadow = isBush ? false : (isSmallClutter && isMobile ? false : true);
-            obj.receiveShadow = !isBush && !(isSmallClutter && isMobile);
+            obj.castShadow = false;
+            obj.receiveShadow = true;
             const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
             const fixedMats = mats.map((origM) => {
               if (!origM) return origM;
               if (!isBush) {
                 if (origM.map) setSRGBTex(origM.map);
+                if (isMobile) return convertToMobileLambert(origM);
                 if ('envMapIntensity' in origM) origM.envMapIntensity = 1.15;
                 origM.needsUpdate = true;
                 return origM;
               }
-              // Полностью заменяем материал кустов на новый ярко-зелёный MeshStandardMaterial (map: null, aoMap: null)
+              // Ярко-зелёный материал кустов (на мобильных — лёгкий MeshLambertMaterial без лишних карт)
               const hasSeparateAlpha = Boolean(origM.alphaMap);
-              return new THREE.MeshStandardMaterial({
+              return makeLightMat({
                 color: 0x3da832,
                 map: null,
                 aoMap: null,
@@ -5006,7 +5114,7 @@ function clearAndSpawnProps() {
   for (const p of dynamicProps) { scene.remove(p.mesh); world.removeBody(p.body); }
   dynamicProps.length = 0;
 
-  const crateMat  = new THREE.MeshStandardMaterial({ map: texCrate, roughness: 0.78 });
+  const crateMat  = makeLightMat({ map: texCrate, roughness: 0.78 });
   const hayMat    = stdMat(0xe5bd53, 0.92);
 
   function bindPropCollisions(propObj) {
@@ -5066,7 +5174,7 @@ function clearAndSpawnProps() {
       body.addShape(new CANNON.Box(new CANNON.Vec3(0.68, 0.65, 0.65)));
     }
 
-    mesh.traverse((o) => { if (o.isMesh) { o.castShadow = !isMobile; o.receiveShadow = true; } });
+    mesh.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
     body.position.set(x, getTerrainHeight(x, z) + y, z);
     body.sleepSpeedLimit = 0.25;
     body.sleepTimeLimit = 1.0;
@@ -5433,12 +5541,17 @@ function normalizeVehicleSubtree(node, targetLength) {
 
   wrapper.traverse((obj) => {
     if (obj.isMesh) {
-      obj.castShadow = true;
+      obj.castShadow = false;
       obj.receiveShadow = true;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const m of mats) {
-        if (!m) continue;
-        if (m.map) setSRGBTex(m.map);
+      if (Array.isArray(obj.material)) {
+        obj.material = obj.material.map((m) => {
+          if (!m) return m;
+          if (m.map) setSRGBTex(m.map);
+          return isMobile ? convertToMobileLambert(m) : m;
+        });
+      } else if (obj.material) {
+        if (obj.material.map) setSRGBTex(obj.material.map);
+        if (isMobile) obj.material = convertToMobileLambert(obj.material);
       }
     }
   });
@@ -5655,7 +5768,7 @@ function buildTractor(startX, startZ) {
   const darkMat  = stdMat(0x2b2c30, 0.65, 0.3);
   const tireMat  = stdMat(0x202126, 0.92);
   const rimMat   = stdMat(0xf2be32, 0.45, 0.3);
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0xa6e6ff, transparent: true, opacity: 0.42, roughness: 0.15 });
+  const glassMat = makeLightMat({ color: 0xa6e6ff, transparent: true, opacity: 0.42, roughness: 0.15 });
   const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff49c });
 
   const addPart = (geo, mat, x, y, z) => {
@@ -5890,7 +6003,7 @@ scene.add(camera);
 
 const tongueMesh = new THREE.Mesh(
   new THREE.CylinderGeometry(0.055, 0.085, 1, 10),
-  new THREE.MeshStandardMaterial({ color: 0xff6da8, roughness: 0.25, metalness: 0.05 })
+  makeLightMat({ color: 0xff6da8, roughness: 0.25, metalness: 0.05 })
 );
 tongueMesh.visible = false;
 scene.add(tongueMesh);
@@ -7305,10 +7418,9 @@ camera.lookAt(smoothLookAt);
 
 function updateCamera(dt) {
   const ref = inTractor ? tractor.visual.position : playerBody.position;
-  // Двигаем купол неба и солнце за игроком по карте 500x500, чтобы тени оставались чёткими в любом биоме!
-  if (skyDome.visible) skyDome.position.set(ref.x, 0, ref.z);
-  sun.position.set(ref.x + sunDir.x * 95, sunDir.y * 95, ref.z + sunDir.z * 95);
-  sun.target.position.set(ref.x, 0, ref.z);
+  // Двигаем солнце за игроком по карте 500x500, чтобы тени (shD = 42) оставались чёткими вокруг хряка
+  sun.position.set(ref.x + sunDir.x * 85, ref.y + sunDir.y * 85, ref.z + sunDir.z * 85);
+  sun.target.position.set(ref.x, ref.y, ref.z);
 
   if (inTractor) {
     const tPos = tractor.visual.position;
@@ -7318,6 +7430,7 @@ function updateCamera(dt) {
       const look = new THREE.Vector3(0, 1.42, 4.5).applyQuaternion(tQuat);
       camera.position.copy(tPos).add(eye);
       camera.lookAt(tPos.x + look.x, tPos.y + look.y, tPos.z + look.z);
+      if (skyDome.visible) skyDome.position.copy(camera.position);
       return;
     }
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(tQuat);
@@ -7345,6 +7458,7 @@ function updateCamera(dt) {
     smoothLookAt.lerp(new THREE.Vector3(tPos.x, tPos.y + 1.35, tPos.z), Math.min(1, dt * 12));
     camera.position.copy(smoothCamPos);
     camera.lookAt(smoothLookAt);
+    if (skyDome.visible) skyDome.position.copy(camera.position);
     return;
   }
 
@@ -7369,11 +7483,13 @@ function updateCamera(dt) {
     camera.position.copy(smoothCamPos);
     camera.lookAt(smoothLookAt);
   }
+  if (skyDome.visible) skyDome.position.copy(camera.position);
 }
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(isMobile ? Math.min(window.devicePixelRatio || 1, 0.95) : Math.min(window.devicePixelRatio || 1, 1.25));
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
@@ -7421,7 +7537,7 @@ function animate() {
   updateGoldenAcorns(dt);
   updateCombo(dt);
 
-  world.step(1 / 60, dt, 3);
+  world.step(1 / 60, dt, isMobile ? 2 : 3);
   if (!inTractor) {
     const postCarRoofY = resolveCoveredCarCollisions(playerBody, PLAYER_SPHERE_R, !isRagdoll);
     if (postCarRoofY !== null) playerLastGrounded = elapsedTime;
@@ -7433,12 +7549,18 @@ function animate() {
   }
   syncGroundedFromContacts();
 
-  // Динамические пропсы: авто-сон дальше 75м для экономии CPU на телефонах
+  // Динамические пропсы: Distance Culling (> 85м скрываем меш) + авто-сон (> 75м)
   const refPos = inTractor ? tractor.body.position : playerBody.position;
+  const CULL_DIST_SQ = 85 * 85;
+  const SLEEP_DIST_SQ = 75 * 75;
   for (const p of dynamicProps) {
     if (p.hitCooldown > 0) p.hitCooldown -= dt;
-    const dist = Math.hypot(p.body.position.x - refPos.x, p.body.position.z - refPos.z);
-    if (dist > 75 && p !== grabbedObj) {
+    const dx = p.body.position.x - refPos.x;
+    const dz = p.body.position.z - refPos.z;
+    const distSq = dx * dx + dz * dz;
+    const shouldShow = (p === grabbedObj) || (distSq <= CULL_DIST_SQ);
+    if (p.mesh.visible !== shouldShow) p.mesh.visible = shouldShow;
+    if (distSq > SLEEP_DIST_SQ && p !== grabbedObj) {
       if (p.body.sleepState !== CANNON.Body.SLEEPING) p.body.sleep();
       continue;
     }
@@ -7449,6 +7571,16 @@ function animate() {
     }
     p.mesh.position.copy(p.body.position);
     p.mesh.quaternion.copy(p.body.quaternion);
+  }
+
+  // Разрушаемые объекты (заборы, скамейки, фонари, почтовые ящики): Distance Culling (> 85м скрываем группу)
+  for (let i = 0; i < breakables.length; i++) {
+    const brk = breakables[i];
+    if (brk.broken) continue;
+    const dx = brk.pos.x - refPos.x;
+    const dz = brk.pos.z - refPos.z;
+    const shouldShow = (dx * dx + dz * dz) <= CULL_DIST_SQ;
+    if (brk.group.visible !== shouldShow) brk.group.visible = shouldShow;
   }
 
   // Интерактивные машины: синхронизация физики и авто-сон дальше 85м
