@@ -52,40 +52,36 @@ const ICONS = {
   </svg>`,
 
   eye: `<svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-    <path d="M3 16C6.5 9.5 11 7 16 7C21 7 25.5 9.5 29 16C25.5 22.5 21 25 16 25C11 25 6.5 22.5 3 16Z" fill="#fff6e3" stroke="#24140d" stroke-width="2.4" stroke-linejoin="round"/>
-    <circle cx="16" cy="16" r="5.5" fill="#4b89c2" stroke="#24140d" stroke-width="2.2"/>
-    <circle cx="16" cy="16" r="2.4" fill="#24140d"/>
-    <circle cx="14.2" cy="14" r="1.4" fill="#ffffff"/>
+    <path d="M3 16C6.5 10 11 7.5 16 7.5C21 7.5 25.5 10 29 16C25.5 22 21 24.5 16 24.5C11 24.5 6.5 22 3 16Z" stroke="#ffffff" stroke-width="2.6" stroke-linejoin="round"/>
+    <circle cx="16" cy="16" r="4.5" fill="#ffffff"/>
   </svg>`,
 
   eyeFp: `<svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-    <path d="M3 16C6.5 9.5 11 7 16 7C21 7 25.5 9.5 29 16C25.5 22.5 21 25 16 25C11 25 6.5 22.5 3 16Z" fill="#ffd970" stroke="#24140d" stroke-width="2.4" stroke-linejoin="round"/>
-    <circle cx="16" cy="16" r="5" fill="#d94e28" stroke="#24140d" stroke-width="2.2"/>
-    <circle cx="16" cy="16" r="2" fill="#24140d"/>
+    <path d="M3 16C6.5 10 11 7.5 16 7.5C21 7.5 25.5 10 29 16C25.5 22 21 24.5 16 24.5C11 24.5 6.5 22 3 16Z" stroke="#ffe259" stroke-width="2.6" stroke-linejoin="round"/>
+    <circle cx="16" cy="16" r="4.8" fill="#ffe259"/>
   </svg>`,
 
   soundOn: `<svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-    <path d="M6 12H11L18 6V26L11 20H6V12Z" fill="#ffd466" stroke="#24140d" stroke-width="2.4" stroke-linejoin="round"/>
-    <path d="M22 11.5C23.8 13.5 23.8 18.5 22 20.5" stroke="#fff5e1" stroke-width="2.4" stroke-linecap="round"/>
-    <path d="M25.5 8.5C28.5 12.2 28.5 19.8 25.5 23.5" stroke="#e8a838" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M5 12H10.5L18 6V26L10.5 20H5V12Z" fill="#ffffff"/>
+    <path d="M22 11.5C24 13.8 24 18.2 22 20.5" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M25.8 8.2C29 12.2 29 19.8 25.8 23.8" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
   </svg>`,
 
   soundOff: `<svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-    <path d="M6 12H11L18 6V26L11 20H6V12Z" fill="#9e8777" stroke="#24140d" stroke-width="2.4" stroke-linejoin="round"/>
-    <path d="M22 12L28 20M28 12L22 20" stroke="#ff7a5c" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M5 12H10.5L18 6V26L10.5 20H5V12Z" fill="rgba(255,255,255,0.55)"/>
+    <path d="M22 12L28 20M28 12L22 20" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
   </svg>`,
 
   tractor: `<svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-    <rect x="15" y="5" width="3" height="7" rx="1" fill="#453d3a" stroke="#24140d" stroke-width="2"/>
-    <path d="M6 11H16V17H26V22H6V11Z" fill="#328be0" stroke="#24140d" stroke-width="2.3" stroke-linejoin="round"/>
-    <circle cx="10.5" cy="22.5" r="5.5" fill="#2b2b30" stroke="#24140d" stroke-width="2.3"/>
-    <circle cx="10.5" cy="22.5" r="2.2" fill="#f2be32"/>
-    <circle cx="23" cy="24" r="3.8" fill="#2b2b30" stroke="#24140d" stroke-width="2.3"/>
+    <rect x="15" y="5" width="3" height="7" rx="1" fill="#ffffff"/>
+    <path d="M6 11H16V17H26V22H6V11Z" fill="#ffffff"/>
+    <circle cx="10.5" cy="22.5" r="5" fill="#121216" stroke="#ffffff" stroke-width="2.2"/>
+    <circle cx="23" cy="24" r="3.4" fill="#121216" stroke="#ffffff" stroke-width="2.2"/>
   </svg>`,
 
   exit: `<svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-    <rect x="5" y="5" width="13" height="22" rx="2.5" fill="#8f582b" stroke="#24140d" stroke-width="2.3"/>
-    <path d="M14 16H27M27 16L22 11M27 16L22 21" stroke="#ffd970" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="5" y="5" width="12" height="22" rx="2.5" stroke="#ffffff" stroke-width="2.4"/>
+    <path d="M14 16H27M27 16L22 11M27 16L22 21" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
   </svg>`,
 
   nitro: `<svg class="ui-svg" viewBox="0 0 32 32" fill="none">
@@ -752,11 +748,11 @@ function addTrick(label, points, worldPos = null, popColor = '#ffe84d') {
 
   comboPanel.classList.add('visible');
   comboPtsEl.textContent = `+${comboPoints}`;
-  comboMultEl.textContent = `x${comboMult}`;
+  comboMultEl.textContent = `×${comboMult}`;
 
   const item = document.createElement('div');
   item.className = 'trick-item';
-  item.innerHTML = `${ICONS.trickStar}<span>${label} +${points}</span>`;
+  item.textContent = `${label} +${points}`;
   trickFeed.prepend(item);
   while (trickFeed.children.length > 1) trickFeed.lastChild.remove();
 
@@ -1004,6 +1000,10 @@ function getTerrainHeight(x, z) {
   const hillHeight = 3.8 + Math.pow(clamped, 1.12) * 8.4; // ~4–12 м
 
   return hillHeight * flatMask;
+}
+
+function getGroundHeight(x, z) {
+  return getTerrainHeight(x, z);
 }
 
 // Минимальная высота рельефа под опорным пятном радиуса r — чтобы крупные объекты на склонах не висели краем в воздухе
@@ -4392,7 +4392,7 @@ function buildWorld() {
     color: 0xffd580,
   });
 
-  // Внешние ограждающие стены по периметру скейт-парка (с твёрдыми коллайдерами CANNON.Body по Box3)
+  // Внешние ограждающие стены по периметру скейт-парка + широкий открытый проход (16 м) со стороны главной дороги!
   (function createSkatePerimeterWalls() {
     const outerWalls = [
       // Западная стена позади полутрубы (голубая штукатурка + деревянный верх + синий поручень)
@@ -4401,6 +4401,9 @@ function buildWorld() {
       { x: -138.0, z: -26.8, w: 22.0, h: 2.8, d: 0.7, mat: skateWallYellowMat, railMat: skateMetalAmberMat },
       // Южная внешняя стена парка (голубая штукатурка + синий поручень)
       { x: -138.0, z:  26.8, w: 22.0, h: 2.8, d: 0.7, mat: skateWallBlueMat, railMat: skateMetalBlueMat },
+      // Восточные крылья стены со стороны главной дороги (открытый проезд 16 м по центру Z = [-8..+8]!)
+      { x: -109.4, z: -17.4, w: 0.7, h: 2.8, d: 18.8, mat: skateWallYellowMat, railMat: skateMetalAmberMat },
+      { x: -109.4, z:  17.4, w: 0.7, h: 2.8, d: 18.8, mat: skateWallBlueMat, railMat: skateMetalBlueMat },
     ];
     for (const ow of outerWalls) {
       const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(ow.w, ow.h, ow.d), ow.mat);
@@ -4427,7 +4430,8 @@ function buildWorld() {
   })();
 
   // Огромная светлая свинская полутруба (Half-Pipe): светлый бетон concrete_wall_008,
-  // яркие оштукатуренные боковые стены (0x8ecae6 / 0xffd580), светлое дерево и синие/янтарные перила + полные коллизии!
+  // яркие оштукатуренные боковые стены с открытым проходом в чашу, широкая пологая заездная рампа
+  // и ступенчатая лестница прямо на верхнюю площадку/борт с полными коллизиями (CANNON.Body mass: 0)!
   (function createHalfPipe() {
     const cx = -144, cz = 0;
     const width = 18;
@@ -4435,28 +4439,31 @@ function buildWorld() {
     const radius = 11.5;
     const deckMat = skateRampConcreteMat;
 
-    // Внешние боковые стены полутрубы (голубая и жёлтая штукатурка plastered_wall_02 + твёрдые коллайдеры!)
+    // Боковые стены полутрубы (разделены по центру X = [-147.8..-140.2], оставляя 7.6 м открытый проход в чашу с обеих сторон!)
     [
       { sz: -width / 2 - 0.35, wallMat: skateWallBlueMat,   railMat: skateMetalBlueMat },
       { sz:  width / 2 + 0.35, wallMat: skateWallYellowMat, railMat: skateMetalAmberMat },
     ].forEach(({ sz, wallMat, railMat }) => {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(24.6, 6.8, 0.55), wallMat);
-      wall.position.set(cx, 3.4, cz + sz);
-      wall.castShadow = false; wall.receiveShadow = true;
-      scene.add(wall);
-      addStaticBoxColliderFromMesh(wall);
+      const wingLen = 9.0;
+      for (const side of [-1, 1]) {
+        const wx = cx + side * 8.3; // крылья X=[-156.8..-147.8] и [-140.2..-131.2]
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(wingLen, 6.8, 0.55), wallMat);
+        wall.position.set(wx, 3.4, cz + sz);
+        wall.castShadow = false; wall.receiveShadow = true;
+        scene.add(wall);
+        addStaticBoxColliderFromMesh(wall);
 
-      // Светлый деревянный бортик и яркие металлические перила по верхнему краю стены
-      const topWood = new THREE.Mesh(new THREE.BoxGeometry(24.8, 0.24, 0.68), skateWoodRailMat);
-      topWood.position.set(cx, 6.92, cz + sz);
-      topWood.castShadow = false; topWood.receiveShadow = true;
-      scene.add(topWood);
+        const topWood = new THREE.Mesh(new THREE.BoxGeometry(wingLen + 0.16, 0.24, 0.68), skateWoodRailMat);
+        topWood.position.set(wx, 6.92, cz + sz);
+        topWood.castShadow = false; topWood.receiveShadow = true;
+        scene.add(topWood);
 
-      const topPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 24.8, 8), railMat);
-      topPipe.rotation.z = Math.PI / 2;
-      topPipe.position.set(cx, 7.18, cz + sz);
-      topPipe.castShadow = false;
-      scene.add(topPipe);
+        const topPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, wingLen + 0.16, 8), railMat);
+        topPipe.rotation.z = Math.PI / 2;
+        topPipe.position.set(wx, 7.18, cz + sz);
+        topPipe.castShadow = false;
+        scene.add(topPipe);
+      }
     });
 
     // Светлые бетонные сегменты дуги полутрубы + монолитные опоры с коллайдерами под ними
@@ -4510,6 +4517,114 @@ function buildWorld() {
       coping.castShadow = false; coping.receiveShadow = true;
       scene.add(coping);
     }
+
+    // 1) ШИРОКАЯ ПОЛОГАЯ ЗАЕЗДНАЯ РАМПА с уровня земли прямо на восточную верхнюю площадку полутрубы (со стороны главной дороги)
+    const eastDeckOuterX = cx + rimX + 1.25 + 1.3; // -130.23
+    const entryStartX = -111.0;
+    const entryRun = entryStartX - eastDeckOuterX; // ~19.23 м -> плавный пологий уклон ~25°
+    const entryAngle = Math.atan2(rimY, entryRun);
+    const entryLen = Math.hypot(entryRun, rimY);
+    const entryMidX = (entryStartX + eastDeckOuterX) * 0.5;
+    createRamp(entryMidX, -4.3, Math.PI / 2, 5.6, entryLen, entryAngle, 0, 'skate');
+
+    // 2) СТУПЕНЧАТАЯ ЛЕСТНИЦА с коллизиями (CANNON.Body mass: 0), ведущая с земли прямо на верхнюю площадку скейт-парка
+    (function createSkateStaircase() {
+      const stairZ = 4.3;
+      const stairW = 4.2;
+      const stairStartX = -113.0;
+      const stairEndX = eastDeckOuterX;
+      const stairRun = stairStartX - stairEndX; // ~17.23 м
+      const stepsCount = 26;
+      const stepRise = rimY / stepsCount;
+      const stepDepth = stairRun / stepsCount;
+      const stairAng = Math.atan2(rimY, stairRun);
+      const stairSlopeLen = Math.hypot(stairRun, rimY);
+      const stairMidX = (stairStartX + stairEndX) * 0.5;
+      const stairMidY = rimY * 0.5;
+
+      const stGrp = new THREE.Group();
+      // Монолитные светлые бетонные ступеньки, уходящие до земли (без щелей и висения в воздухе)
+      for (let i = 0; i < stepsCount; i++) {
+        const topY = (i + 1) * stepRise;
+        const stepH = topY + 0.4;
+        const sx = stairStartX - (i + 0.5) * stepDepth;
+        const stepMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(stepDepth + 0.04, stepH, stairW),
+          (i % 2 === 0) ? skateRampConcreteMat : rampBaseConcreteMat
+        );
+        stepMesh.position.set(sx, stepH * 0.5 - 0.4, stairZ);
+        stepMesh.castShadow = false;
+        stepMesh.receiveShadow = true;
+        stGrp.add(stepMesh);
+      }
+
+      // Боковые деревянные тетивы (Planks039) и яркие металлические перила (синий и янтарный) по бокам лестницы
+      [-1, 1].forEach((sideSign) => {
+        const rz = stairZ + sideSign * (stairW * 0.5 + 0.14);
+        const stringer = new THREE.Mesh(new THREE.BoxGeometry(stairSlopeLen, 0.58, 0.24), skateWoodRailMat);
+        stringer.position.set(stairMidX, stairMidY + 0.18, rz);
+        stringer.rotation.z = -stairAng;
+        stringer.castShadow = false; stringer.receiveShadow = true;
+        stGrp.add(stringer);
+
+        const handrail = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.08, stairSlopeLen + 0.1, 8),
+          sideSign < 0 ? skateMetalBlueMat : skateMetalAmberMat
+        );
+        handrail.rotation.z = Math.PI / 2 - stairAng;
+        handrail.position.set(stairMidX, stairMidY + 0.92, rz);
+        handrail.castShadow = false;
+        stGrp.add(handrail);
+
+        for (let pIdx = 0; pIdx <= 5; pIdx++) {
+          const frac = pIdx / 5;
+          const px = stairStartX - frac * stairRun;
+          const py = frac * rimY;
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 0.14), skateWoodRailMat);
+          post.position.set(px, py + 0.45, rz);
+          post.castShadow = false;
+          stGrp.add(post);
+        }
+      });
+      scene.add(stGrp);
+
+      // Физика лестницы: плавная наклонная плита по кромкам ступеней + боковые бортики (CANNON.Body mass: 0),
+      // чтобы хряк легко и ровно забегал и сбегал по ступенькам без застревания!
+      const stBody = new CANNON.Body({
+        mass: 0,
+        type: CANNON.Body.STATIC,
+        material: matWorld,
+        position: new CANNON.Vec3(stairMidX, stairMidY - 0.14, stairZ),
+      });
+      stBody.quaternion.setFromEuler(0, 0, -stairAng);
+      stBody.addShape(new CANNON.Box(new CANNON.Vec3(stairSlopeLen * 0.5, 0.24, stairW * 0.5)));
+      stBody.addShape(new CANNON.Box(new CANNON.Vec3(stairSlopeLen * 0.5, 0.48, 0.14)), new CANNON.Vec3(0, 0.42, -stairW * 0.5 - 0.14));
+      stBody.addShape(new CANNON.Box(new CANNON.Vec3(stairSlopeLen * 0.5, 0.48, 0.14)), new CANNON.Vec3(0, 0.42,  stairW * 0.5 + 0.14));
+      stBody.updateBoundingRadius();
+      stBody.updateAABB();
+      world.addBody(stBody);
+
+      // Твёрдые ступенчатые блоки под лестницей (CANNON.Body mass: 0), чтобы нельзя было зайти внутрь сбоку
+      for (let s = 0; s < 3; s++) {
+        const fracA = s / 3;
+        const fracB = (s + 1) / 3;
+        const xA = stairStartX - fracA * stairRun;
+        const xB = stairStartX - fracB * stairRun;
+        const topY = fracA * rimY - 0.22;
+        const bh = topY + 0.4;
+        if (bh < 0.45) continue;
+        const under = new CANNON.Body({
+          mass: 0,
+          type: CANNON.Body.STATIC,
+          material: matWorld,
+          position: new CANNON.Vec3((xA + xB) * 0.5, -0.4 + bh * 0.5, stairZ),
+        });
+        under.addShape(new CANNON.Box(new CANNON.Vec3(Math.abs(xA - xB) * 0.5, bh * 0.5, stairW * 0.48)));
+        under.updateBoundingRadius();
+        under.updateAABB();
+        world.addBody(under);
+      }
+    })();
   })();
 
   // Светлые бетонные скейт-рампы с деревянными бортиками (Planks039) и яркими синими/янтарными перилами + полные коллизии
@@ -5038,6 +5153,7 @@ let acornsCollected = 0;
 let goldenSkinUnlocked = false;
 const acornHudVal  = document.getElementById('acorn-val');
 const acornHudPill = document.getElementById('acorn-pill');
+const acornBarFill = document.getElementById('acorn-bar-fill');
 
 function spawnGoldenAcorns() {
   const nutMat  = new THREE.MeshStandardMaterial({ color: 0xffd633, roughness: 0.18, metalness: 0.88, emissive: 0x4d3200 });
@@ -5099,7 +5215,8 @@ function updateGoldenAcorns(dt) {
       ac.collected = true;
       ac.group.visible = false;
       acornsCollected++;
-      acornHudVal.textContent = `${acornsCollected}/10`;
+      acornHudVal.textContent = `Жёлуди: ${acornsCollected} / 10`;
+      if (acornBarFill) acornBarFill.style.transform = `scaleX(${Math.min(1, acornsCollected / 10)})`;
       acornHudPill.classList.add('bump');
       setTimeout(() => acornHudPill.classList.remove('bump'), 200);
 
@@ -5141,7 +5258,61 @@ function loadNormalizedGltfTemplate(filename, targetSize = 1.0, scaleMode = 'hei
 
           const wrapper = new THREE.Group();
           const orient = new THREE.Group();
-          orient.add(raw);
+          let sourceNode = raw;
+
+          // Защита от склеенных пар в .gltf (например, если metal_trash_can_1k.gltf содержит 2 урны рядом):
+          // оставляем строго ОДИН одиночный экземпляр урны!
+          if (/trash_can/i.test(filename)) {
+            raw.updateMatrixWorld(true);
+            let container = raw;
+            while (container.children.length === 1 && !container.children[0].isMesh && container.children[0].children.length > 0) {
+              container = container.children[0];
+            }
+            const subNodes = container.children.filter((ch) => {
+              let hasM = false;
+              ch.traverse((o) => { if (o.isMesh) hasM = true; });
+              return hasM;
+            });
+            if (subNodes.length >= 2) {
+              const items = subNodes.map((ch) => {
+                const b = new THREE.Box3().setFromObject(ch);
+                const c = new THREE.Vector3(), sz = new THREE.Vector3();
+                b.getCenter(c); b.getSize(sz);
+                return { ch, b, c, sz };
+              });
+              // Группируем по XZ-центру (урна + её крышка над ней — одна группа; вторая урна сбоку — отдельная группа)
+              const clusters = [];
+              for (const it of items) {
+                let targetCluster = null;
+                for (const cl of clusters) {
+                  const ref = cl[0];
+                  const horizDist = Math.hypot(it.c.x - ref.c.x, it.c.z - ref.c.z);
+                  const maxFootprint = Math.max(it.sz.x, it.sz.z, ref.sz.x, ref.sz.z);
+                  if (horizDist < Math.max(0.15, maxFootprint * 0.45)) {
+                    targetCluster = cl;
+                    break;
+                  }
+                }
+                if (targetCluster) targetCluster.push(it);
+                else clusters.push([it]);
+              }
+              if (clusters.length >= 2) {
+                // Выбираем один самый высокий/основной одиночный кластер урны
+                clusters.sort((a, b) => {
+                  const hA = Math.max(...a.map((x) => x.b.max.y)) - Math.min(...a.map((x) => x.b.min.y));
+                  const hB = Math.max(...b.map((x) => x.b.max.y)) - Math.min(...b.map((x) => x.b.min.y));
+                  return hB - hA;
+                });
+                const singleGrp = new THREE.Group();
+                for (const part of clusters[0]) {
+                  singleGrp.add(part.ch.clone(true));
+                }
+                sourceNode = singleGrp;
+              }
+            }
+          }
+
+          orient.add(sourceNode);
           wrapper.add(orient);
           wrapper.updateMatrixWorld(true);
 
@@ -5651,6 +5822,7 @@ function clearAndSpawnProps() {
         name: spec.name,
         points: spec.points,
         explosive: spec.explosive,
+        isExplosive: spec.explosive,
         burstColor: spec.burstColor,
         halfY: hy,
         mesh,
@@ -5708,59 +5880,74 @@ function clearAndSpawnProps() {
     spawnGltfDynamicProp(typeKey, x, z, yaw);
   }
 
-  // МЕЛКИЕ ДИНАМИЧЕСКИЕ ПРЕДМЕТЫ У ДОМОВ (оптимизировано для 60 FPS, без дубликатов)
+  // МЕЛКИЕ ДИНАМИЧЕСКИЕ ПРЕДМЕТЫ У ДОМОВ И ВДОЛЬ ДОРОГ
+  // Одиночные металлические урны стоят строго по 1 на точку на расстоянии >= 12 м друг от друга и без пересечений!
   const housePropSpawns = [
     // Центральная площадь и ближайшие дома
     ['cardboard_box',  4.6,  11.0, 0.3],
-    ['trash_can',     -6.2,  11.8, 0.0],
-    ['trashbag',      -5.3,  12.1, 0.7],
+    ['trash_can',     -6.2,  12.4, 0.0],
+    ['trashbag',      -2.6,  14.8, 0.7],
     ['old_tyre',       8.2,   2.2, 0.5],
-    ['wheel_rim',      9.2,   2.6, 1.4],
+    ['wheel_rim',      9.4,   2.9, 1.4],
     ['barrel_normal', -14.2, -9.2, 0.2],
-    ['cement_bag',    -13.2, -8.5, 0.9],
+    ['cement_bag',    -12.8, -8.2, 0.9],
     ['metal_rack',     19.5, -18.5, -0.35],
-    ['cardboard_box',  18.8, -17.2, 0.6],
-    ['trash_can',      21.2, -16.5, 0.2],
+    ['cardboard_box',  18.2, -16.8, 0.6],
+    ['trash_can',      22.0, -15.5, 0.2],
+    ['trash_can',     -21.5,  -6.5, 1.1],
     ['barrel_normal', -22.0,  17.5, 0.4],
-    ['old_tyre',      -20.8,  18.0, 1.2],
+    ['old_tyre',      -20.4,  18.4, 1.2],
     ['metal_rack',     22.0,  19.0, 2.7],
-    ['cement_bag',     20.8,  19.6, 0.5],
+    ['cement_bag',     20.4,  19.8, 0.5],
 
-    // Большая ферма (Север)
+    // Северная дорога и Большая ферма
+    ['trash_can',       7.2, -48.0, 0.0],
     ['barrel_normal', -12.0,-141.0, 0.4],
-    ['cement_bag',    -10.8,-140.5, 1.1],
+    ['cement_bag',    -10.5,-140.2, 1.1],
     ['old_tyre',      -26.0,-134.0, 0.8],
     ['metal_rack',    -25.5,-142.0, 0.6],
-    ['trash_can',      11.0,-142.0, 0.0],
+    ['trash_can',      11.5,-142.0, 0.3],
 
-    // Стройплощадка (Восток)
+    // Восточная дорога и Стройплощадка
+    ['trash_can',      48.0,   7.5, 1.5],
     ['cement_bag',    139.0, -19.5, 0.3],
     ['metal_rack',    156.5, -22.0, -1.5],
-    ['barrel_normal', 155.0, -20.5, 0.6],
+    ['barrel_normal', 154.6, -20.2, 0.6],
     ['wheel_rim',     130.0,  -3.6, 1.8],
-    ['cardboard_box', 156.0, -24.5, 0.5],
+    ['cardboard_box', 156.2, -24.8, 0.5],
+    ['trash_can',     158.0, -16.0, 0.8],
 
-    // Озеро и пляж (Юг)
-    ['trash_can',     -23.0, 123.0, 0.6],
-    ['trashbag',      -22.2, 123.6, 1.4],
+    // Южная дорога, Озеро и пляж
+    ['trash_can',       7.5,  52.0, 0.4],
+    ['trash_can',     -25.0, 118.5, 0.6],
+    ['trashbag',      -21.4, 117.2, 1.4],
     ['cardboard_box',  23.5, 124.0, 0.8],
-    ['barrel_normal',  24.5, 125.0, 0.2],
+    ['barrel_normal',  25.2, 125.4, 0.2],
     ['old_tyre',      -19.5, 126.5, 1.0],
 
-    // Лес и скейт-парк (Запад)
+    // Западная дорога, Лес и скейт-парк
+    ['trash_can',     -52.0,  -7.5, 1.2],
     ['metal_rack',   -155.0, -22.0, 1.2],
     ['barrel_normal',-154.0,  22.0, 0.5],
-    ['wheel_rim',    -113.0, -25.4, 2.0],
-    ['trash_can',    -115.0, -27.5, 0.3],
+    ['wheel_rim',    -113.0, -24.5, 2.0],
+    ['trash_can',    -113.5, -18.5, 0.3],
     ['cement_bag',   -153.0, -20.5, 1.6],
   ];
+
+  // Контроль отсутствия дубликатов урн (< 8м) и независимый спавн каждого пропса
+  const spawnedTrashCanCoords = [];
   for (const [typeKey, x, z, yaw] of housePropSpawns) {
+    if (typeKey === 'trash_can') {
+      const tooClose = spawnedTrashCanCoords.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 10.0);
+      if (tooClose) continue;
+      spawnedTrashCanCoords.push([x, z]);
+    }
     spawnGltfDynamicProp(typeKey, x, z, yaw);
   }
 }
 
 function explodeBarrel(barrelProp) {
-  if (barrelProp.exploded) return;
+  if (!barrelProp || barrelProp.exploded || !barrelProp.body) return;
   barrelProp.exploded = true;
   const causedByPlayer = isBodyByPlayer(barrelProp.body);
   if (grabbedObj === barrelProp) releaseGrabbed(false);
@@ -5783,13 +5970,11 @@ function explodeBarrel(barrelProp) {
     );
   }
 
-  barrelProp.body.wakeUp();
-  barrelProp.body.applyImpulse(new CANNON.Vec3((Math.random() - 0.5) * 110, 260, (Math.random() - 0.5) * 110));
-  barrelProp.body.angularVelocity.set(16, 12, -14);
-
+  // Применяем импульс отбрасывания к соседним объектам, разрушаемым предметам, NPC, машинам и игроку
   const radius = 11.5;
+  const chainTargets = [];
   for (const p of dynamicProps) {
-    if (p === barrelProp) continue;
+    if (p === barrelProp || p.exploded || !p.body) continue;
     const dist = p.body.position.distanceTo(pos);
     if (dist < radius && dist > 0.05) {
       const dir = p.body.position.vsub(pos);
@@ -5798,10 +5983,17 @@ function explodeBarrel(barrelProp) {
       p.body.wakeUp();
       if (causedByPlayer) markByPlayer(p.body, 3.5);
       p.body.applyImpulse(new CANNON.Vec3(dir.x * power, power * 1.05 + 70, dir.z * power));
-      if (p.explosive && !p.exploded && dist < 6.8) {
-        setTimeout(() => explodeBarrel(p), 110 + Math.random() * 140);
+      if ((p.isExplosive || p.explosive) && !p.exploded && dist < 6.8) {
+        chainTargets.push(p);
       }
     }
+  }
+  for (const target of chainTargets) {
+    setTimeout(() => {
+      if (target && !target.exploded && target.body && dynamicProps.includes(target)) {
+        explodeBarrel(target);
+      }
+    }, 110 + Math.random() * 140);
   }
   for (const brk of breakables) {
     if (!brk.broken && brk.pos.distanceTo(pos) < radius) {
@@ -5849,6 +6041,20 @@ function explodeBarrel(barrelProp) {
       }
     }
   }
+
+  // Полностью удаляем взорвавшуюся бочку/газовый баллон со сцены, из физического мира и из массивов!
+  if (barrelProp.mesh) {
+    scene.remove(barrelProp.mesh);
+    barrelProp.mesh.visible = false;
+  }
+  if (barrelProp.body) {
+    world.removeBody(barrelProp.body);
+    barrelProp.body = null;
+  }
+  const propIdx = dynamicProps.indexOf(barrelProp);
+  if (propIdx !== -1) dynamicProps.splice(propIdx, 1);
+  const brkIdx = breakables.indexOf(barrelProp);
+  if (brkIdx !== -1) breakables.splice(brkIdx, 1);
 }
 
 // ----------------------------------------------------------------------------
@@ -5889,7 +6095,7 @@ function normalizeVehicleSubtree(node, targetLength) {
     const afterXSize = new THREE.Vector3();
     afterXBox.getSize(afterXSize);
     // Если после наклона машина легла на бок (высота по X больше ширины по Y), доворачиваем по Z
-    if (afterXSize.y > afterXSize.x * 1.18) {
+    if (afterXSize.y > afterXSize.x * 1.48) {
       orientGroup.rotation.z = Math.PI / 2;
       orientGroup.updateMatrixWorld(true);
     }
@@ -6052,10 +6258,10 @@ function loadVehicleVariants(filename, targetLength = 4.6) {
 }
 
 const VEHICLE_SPAWNS = [
-  // Центральная площадь (рядом со стартом, не мешают спавну хряка и трактору)
-  { file: 'bokaroo_67_-_low-poly_model.glb', x: -12.5, z:  -5.5, yaw:  0.45, len: 4.5, name: 'Бокару-67' },
-  { file: 'bokaroo_67_-_low-poly_model.glb', x:  10.5, z:  13.5, yaw: -0.65, len: 4.5, name: 'Бокару-67' },
-  { file: 'maintenance_vehicles.glb',        x:  -9.5, z:  15.5, yaw:  0.80, len: 5.2, name: 'спецтехнику' },
+  // Центральная площадь (чистые ровные площадки без наложения на фонари, лавочки, силос и батуты)
+  { file: 'bokaroo_67_-_low-poly_model.glb', x: -11.5, z:  -5.5, yaw:  0.45, len: 4.5, name: 'Бокару-67' },
+  { file: 'bokaroo_67_-_low-poly_model.glb', x:   8.2, z:  14.8, yaw: -0.65, len: 4.5, name: 'Бокару-67' },
+  { file: 'maintenance_vehicles.glb',        x:  -9.2, z:  16.8, yaw:  0.65, len: 5.2, name: 'спецтехнику' },
 
   // Северная дорога -> Большая ферма
   { file: 'bokaroo_67_-_low-poly_model.glb', x:   2.6, z: -34.0, yaw:  0.06, len: 4.5, name: 'Бокару-67' },
@@ -6068,16 +6274,16 @@ const VEHICLE_SPAWNS = [
   { file: 'maintenance_vehicles.glb',        x:   2.7, z:  72.0, yaw:  0.04, len: 5.2, name: 'спецтехнику' },
   { file: 'bokaroo_67_-_low-poly_model.glb', x: -11.0, z: 112.0, yaw:  0.55, len: 4.5, name: 'Бокару-67' },
 
-  // Восточная дорога -> Стройплощадка
+  // Восточная дорога -> Стройплощадка (вдали от бетонных труб!)
   { file: 'maintenance_vehicles.glb',        x:  34.0, z:   2.7, yaw:  Math.PI / 2, len: 5.2, name: 'спецтехнику' },
   { file: 'bokaroo_67_-_low-poly_model.glb', x:  76.0, z:  -2.7, yaw: -Math.PI / 2, len: 4.5, name: 'Бокару-67' },
   { file: 'maintenance_vehicles.glb',        x: 118.0, z:  -2.5, yaw:  Math.PI / 2 + 0.15, len: 5.2, name: 'спецтехнику' },
-  { file: 'maintenance_vehicles.glb',        x: 136.0, z: -24.0, yaw:  0.35, len: 5.2, name: 'спецтехнику' },
+  { file: 'maintenance_vehicles.glb',        x: 141.0, z: -28.0, yaw:  0.35, len: 5.2, name: 'спецтехнику' },
 
-  // Западная дорога -> Лес и скейт-парк
+  // Западная дорога -> Лес и скейт-парк (свободный заезд в парк не перекрыт!)
   { file: 'bokaroo_67_-_low-poly_model.glb', x: -36.0, z:  -2.7, yaw: -Math.PI / 2, len: 4.5, name: 'Бокару-67' },
   { file: 'maintenance_vehicles.glb',        x: -78.0, z:   2.7, yaw:  Math.PI / 2, len: 5.2, name: 'спецтехнику' },
-  { file: 'bokaroo_67_-_low-poly_model.glb', x:-114.0, z:   7.5, yaw: -Math.PI / 2 - 0.25, len: 4.5, name: 'Бокару-67' },
+  { file: 'bokaroo_67_-_low-poly_model.glb', x:-114.5, z:  11.8, yaw: -Math.PI / 2 - 0.25, len: 4.5, name: 'Бокару-67' },
 ];
 
 // Резервируем площадки под припаркованные машины, чтобы деревья в них не прорастали
@@ -6108,25 +6314,33 @@ function clearAndSpawnVehicles() {
       const picked = variants[variantIdx % variants.length];
       if (!picked) return;
 
+      const hx = Math.max(0.88, picked.size.x * 0.5);
+      const hy = Math.max(0.45, picked.size.y * 0.5);
+      const hz = Math.max(0.80, picked.size.z * 0.5);
+      // Пониженный центр масс (смещаем коллайдер и меш вверх относительно центра тела -> грузовик и спецтехника не валятся на бок!)
+      const comOffsetY = hy * 0.48;
+      const wheelOffset = (hy - comOffsetY) + 0.02;
+
       const visualHolder = new THREE.Group();
       const modelClone = picked.template.clone(true);
+      modelClone.position.y = comOffsetY;
       visualHolder.add(modelClone);
 
-      const hx = Math.max(0.55, picked.size.x * 0.5);
-      const hy = Math.max(0.45, picked.size.y * 0.5);
-      const hz = Math.max(0.70, picked.size.z * 0.5);
-
+      const groundY = getGroundHeight(spec.x, spec.z);
       const body = new CANNON.Body({
         mass: 68,
         material: matVehicle,
-        linearDamping: 0.26,
-        angularDamping: 0.34,
-        position: new CANNON.Vec3(spec.x, getTerrainHeight(spec.x, spec.z) + hy, spec.z),
+        linearDamping: 0.30,
+        angularDamping: 0.65,
+        position: new CANNON.Vec3(spec.x, groundY + wheelOffset, spec.z),
       });
       body.quaternion.setFromEuler(0, spec.yaw, 0);
-      body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
-      body.sleepSpeedLimit = 0.22;
-      body.sleepTimeLimit = 1.0;
+      body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)), new CANNON.Vec3(0, comOffsetY, 0));
+      body.velocity.set(0, 0, 0);
+      body.angularVelocity.set(0, 0, 0);
+      body.sleepSpeedLimit = 0.24;
+      body.sleepTimeLimit = 0.8;
+      body.sleep(); // Спокойно стоит на колёсах до первого столкновения или толчка
 
       visualHolder.position.copy(body.position);
       visualHolder.quaternion.copy(body.quaternion);
@@ -6140,6 +6354,7 @@ function clearAndSpawnVehicles() {
         hitCooldown: 0,
         pushCooldown: 0,
         halfY: hy,
+        wheelOffset,
         startSpec: spec,
       };
       body.userData = { vehicleObj: vehObj };
@@ -6256,12 +6471,13 @@ function buildTractor(startX, startZ) {
   }
   scene.add(visual);
 
+  const tractorWheelOffset = 0.68;
   const body = new CANNON.Body({
     mass: 420,
     material: matTractor,
     linearDamping: 0.06,
-    angularDamping: 0.55,
-    position: new CANNON.Vec3(startX, 1.0, startZ),
+    angularDamping: 0.65,
+    position: new CANNON.Vec3(startX, getGroundHeight(startX, startZ) + tractorWheelOffset, startZ),
   });
   body.addShape(new CANNON.Sphere(0.65), new CANNON.Vec3(-1.05, 0.0, -0.95));
   body.addShape(new CANNON.Sphere(0.65), new CANNON.Vec3( 1.05, 0.0, -0.95));
@@ -6269,6 +6485,8 @@ function buildTractor(startX, startZ) {
   body.addShape(new CANNON.Sphere(0.50), new CANNON.Vec3( 0.95, -0.15, 1.15));
   body.addShape(new CANNON.Box(new CANNON.Vec3(0.85, 0.65, 1.55)), new CANNON.Vec3(0, 0.55, 0.05));
   body.addShape(new CANNON.Box(new CANNON.Vec3(0.78, 0.55, 0.72)), new CANNON.Vec3(0, 1.65, -0.70));
+  body.velocity.set(0, 0, 0);
+  body.angularVelocity.set(0, 0, 0);
   body.allowSleep = false;
   world.addBody(body);
 
@@ -7288,7 +7506,8 @@ function switchPlayerBreed() {}
 
 function toggleCameraMode() {
   firstPerson = !firstPerson;
-  btnCam.innerHTML = `${firstPerson ? ICONS.eyeFp : ICONS.eye}<span>${firstPerson ? '1-е лицо' : '3-е лицо'}</span>`;
+  btnCam.innerHTML = firstPerson ? ICONS.eyeFp : ICONS.eye;
+  btnCam.title = firstPerson ? 'Камера: 1-е лицо' : 'Камера: 3-е лицо';
   btnCam.classList.toggle('active', firstPerson);
   crosshair.style.display = firstPerson ? 'block' : 'none';
   fpRig.visible = firstPerson && !inTractor;
@@ -7379,7 +7598,7 @@ function resetSandbox() {
   clearAndSpawnProps();
   clearAndSpawnVehicles();
   clearAndSpawnBreakables();
-  tractor.body.position.set(-3, 1.3, -2);
+  tractor.body.position.set(-3, getGroundHeight(-3, -2) + 0.68, -2);
   tractor.body.velocity.set(0, 0, 0);
   tractor.body.angularVelocity.set(0, 0, 0);
   tractor.body.quaternion.set(0, 0, 0, 1);
@@ -7974,6 +8193,7 @@ function animate() {
   const CULL_DIST_SQ = 85 * 85;
   const SLEEP_DIST_SQ = 75 * 75;
   for (const p of dynamicProps) {
+    if (!p.body || p.exploded) continue;
     if (p.hitCooldown > 0) p.hitCooldown -= dt;
     const dx = p.body.position.x - refPos.x;
     const dz = p.body.position.z - refPos.z;
@@ -8012,10 +8232,12 @@ function animate() {
       if (v.body.sleepState !== CANNON.Body.SLEEPING) v.body.sleep();
       continue;
     }
-    const vgY = getTerrainHeight(v.body.position.x, v.body.position.z) + (v.halfY || 0.65);
-    if (v.body.position.y < vgY - 0.12) {
-      v.body.position.y = vgY;
-      if (v.body.velocity.y < 0) v.body.velocity.y = 0;
+    if (v.body.sleepState !== CANNON.Body.SLEEPING) {
+      const vgY = getGroundHeight(v.body.position.x, v.body.position.z) + (v.wheelOffset || v.halfY || 0.5);
+      if (v.body.position.y < vgY - 0.08) {
+        v.body.position.y = vgY;
+        if (v.body.velocity.y < 0) v.body.velocity.y = 0;
+      }
     }
     v.mesh.position.copy(v.body.position);
     v.mesh.quaternion.copy(v.body.quaternion);

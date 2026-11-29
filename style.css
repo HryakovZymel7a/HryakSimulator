@@ -1,4 +1,4 @@
-/* style.css — Хряк Симулятор 3D (HUD, сенсорное управление, круглые иконки и режим съёмки) */
+/* style.css — Хряк Симулятор 3D (минималистичный HUD в стиле мобильного Goat Simulator) */
 *,
 *::before,
 *::after {
@@ -37,9 +37,9 @@ body {
   width: 14px;
   height: 14px;
   transform: translate(-50%, -50%);
-  border: 2.5px solid rgba(255, 248, 224, 0.92);
+  border: 2px solid rgba(255, 255, 255, 0.9);
   border-radius: 50%;
-  box-shadow: 0 0 6px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.7);
   pointer-events: none;
   display: none;
   z-index: 25;
@@ -58,25 +58,25 @@ body {
   position: absolute;
   transform: translate(-50%, -50%);
   font-family: 'Russo One', 'Rubik', sans-serif;
-  font-size: clamp(14px, 2.3vw, 22px);
+  font-size: clamp(14px, 2.2vw, 21px);
   font-weight: 900;
-  text-shadow: 0 2px 0 #24140d, 0 0 10px rgba(0, 0, 0, 0.72);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
   white-space: nowrap;
   animation: floatPopUp 0.95s ease-out forwards;
 }
 
 @keyframes floatPopUp {
-  0%   { opacity: 0; transform: translate(-50%, -10%) scale(0.72); }
-  18%  { opacity: 1; transform: translate(-50%, -65%) scale(1.12); }
+  0%   { opacity: 0; transform: translate(-50%, -10%) scale(0.75); }
+  18%  { opacity: 1; transform: translate(-50%, -65%) scale(1.1); }
   100% { opacity: 0; transform: translate(-50%, -165%) scale(0.95); }
 }
 
-/* Верхняя панель HUD */
+/* Верхняя панель HUD: слева жёлуди + радар, справа 3 белые иконки без подложек */
 #top-bar {
   position: fixed;
-  top: max(10px, env(safe-area-inset-top));
-  left: max(10px, env(safe-area-inset-left));
-  right: max(10px, env(safe-area-inset-right));
+  top: max(12px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -95,46 +95,62 @@ body {
 .hud-col {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 12px;
   pointer-events: auto;
 }
 
 .ui-svg {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
   display: block;
 }
 
-/* Деревянные плашки счёта и желудей */
-.wood-pill {
+/* Левый верхний угол: компактный полупрозрачный белый текст «Жёлуди: 0 / 10» + тонкая жёлтая полоска прогресса */
+.acorn-hud {
   display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 13px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #6e4526 0%, #4a2b16 100%);
-  border: 2.5px solid #24140d;
-  box-shadow: 0 3px 0 #24140d, inset 0 2px 0 rgba(255, 224, 160, 0.28);
-  color: #fff5e1;
-  font-family: 'Russo One', 'Rubik', sans-serif;
-  font-size: 16px;
-  letter-spacing: 0.4px;
-  text-shadow: 0 2px 0 #24140d;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  background: none;
+  border: none;
+  padding: 0;
+  color: rgba(255, 255, 255, 0.92);
+  font-family: 'Rubik', sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
   transition: transform 0.14s ease;
 }
 
-.wood-pill.bump {
-  transform: scale(1.14);
+.acorn-hud.bump {
+  transform: scale(1.1);
 }
 
-.acorn-pill.unlocked {
-  background: linear-gradient(180deg, #e0a01c 0%, #9c5a10 100%);
-  box-shadow: 0 0 14px rgba(255, 214, 70, 0.75), 0 3px 0 #24140d;
+.acorn-hud.unlocked {
+  color: #ffe259;
 }
 
-/* Круглый радар и название района */
+#acorn-bar-wrap {
+  width: 112px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+}
+
+#acorn-bar-fill {
+  width: 100%;
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
+  background: linear-gradient(90deg, #ffd43b, #ffe97a);
+  transition: transform 0.25s ease;
+}
+
+/* Круглый радар и парящее название района */
 #radar-row {
   display: flex;
   align-items: center;
@@ -143,79 +159,68 @@ body {
 }
 
 #radar-wrap {
-  width: 90px;
-  height: 90px;
+  width: 84px;
+  height: 84px;
   border-radius: 50%;
   overflow: hidden;
-  border: 3px solid #24140d;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55), 0 0 0 2px #d9a043;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
   background: #3f7d32;
   flex-shrink: 0;
 }
 
 #radar-canvas {
-  width: 90px;
-  height: 90px;
+  width: 84px;
+  height: 84px;
   display: block;
 }
 
 #zone-pill {
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: rgba(36, 20, 13, 0.74);
-  border: 1.5px solid rgba(255, 217, 112, 0.55);
-  color: #fff4d8;
+  padding: 0;
+  background: none;
+  border: none;
+  color: rgba(255, 255, 255, 0.88);
   font-size: 12px;
-  font-weight: 800;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(4px);
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
 }
 
-/* Кнопки верхней панели */
-.hud-btn {
+/* Правый верхний угол: 3 чистые белые иконки без тёмных подложек и рамок */
+.hud-right-icons {
+  gap: 10px;
+}
+
+.hud-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 12px;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #6e4526 0%, #4a2b16 100%);
-  border: 2.5px solid #24140d;
-  box-shadow: 0 3px 0 #24140d, inset 0 2px 0 rgba(255, 224, 160, 0.25);
-  color: #fff5e1;
-  font-family: 'Rubik', sans-serif;
-  font-size: 13px;
-  font-weight: 800;
-  cursor: pointer;
-  transition: transform 0.1s ease, filter 0.12s ease, opacity 0.2s ease;
-}
-
-.hud-btn.icon-only {
   width: 38px;
+  height: 38px;
   padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #ffffff;
+  cursor: pointer;
+  opacity: 0.9;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.82));
+  transition: transform 0.1s ease, opacity 0.15s ease;
 }
 
-.hud-btn:active {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 #24140d;
+.hud-icon-btn:active {
+  transform: scale(0.86);
+  opacity: 1;
 }
 
-.hud-btn.active {
-  background: linear-gradient(180deg, #c9721e 0%, #8a4310 100%);
-  border-color: #ffd970;
+.hud-icon-btn.active {
+  opacity: 1;
+  filter: drop-shadow(0 0 6px rgba(255, 224, 96, 0.9)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85));
 }
 
-/* Кнопка-глаз для записи трейлера */
-#btn-hide-hud {
-  position: relative;
-  z-index: 120;
-}
-
-/* Режим скрытого интерфейса для чистой записи видео */
-body.hud-hidden #top-bar .hud-left-stack,
-body.hud-hidden #top-bar .hud-btn:not(#btn-hide-hud),
-body.hud-hidden #combo-panel,
+/* Режим скрытого интерфейса (клавиша H) */
+body.hud-hidden #top-bar,
+body.hud-hidden #top-center-hud,
 body.hud-hidden #touch-controls,
 body.hud-hidden #center-bottom-bar,
 body.hud-hidden #pc-help,
@@ -228,105 +233,127 @@ body.hud-hidden #rotate-tip {
   visibility: hidden !important;
 }
 
-body.hud-hidden #btn-hide-hud {
-  visibility: visible !important;
-  pointer-events: auto !important;
-  opacity: 0.28;
-  background: rgba(24, 16, 12, 0.45);
-  border-color: rgba(255, 245, 225, 0.45);
-  box-shadow: none;
-}
-
-body.hud-hidden #btn-hide-hud:hover,
-body.hud-hidden #btn-hide-hud:active {
-  opacity: 0.85;
-}
-
-/* Комбо-панель сверху по центру */
-#combo-panel {
+/* Верх по центру: парящие белые цифры общего счёта, жёлтое комбо с множителем и белая строка трюка */
+#top-center-hud {
   position: fixed;
-  top: max(12px, env(safe-area-inset-top));
+  top: max(10px, env(safe-area-inset-top));
   left: 50%;
-  transform: translateX(-50%) translateY(-16px);
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 2px;
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.2s ease, transform 0.2s ease;
   z-index: 38;
+}
+
+#score-pill {
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  transition: transform 0.14s ease;
+}
+
+#score-pill.bump {
+  transform: scale(1.14);
+}
+
+#score-val {
+  display: block;
+  color: #ffffff;
+  font-family: 'Russo One', 'Rubik', sans-serif;
+  font-size: clamp(22px, 3.2vw, 30px);
+  line-height: 1.05;
+  letter-spacing: 0.6px;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
+}
+
+#combo-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
 }
 
 #combo-panel.visible {
   opacity: 1;
-  transform: translateX(-50%) translateY(0);
+  transform: translateY(0);
 }
 
 #combo-card {
-  min-width: 148px;
-  padding: 6px 14px 8px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(168, 36, 28, 0.94) 0%, rgba(102, 18, 16, 0.95) 100%);
-  border: 2.5px solid #ffd970;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
-}
-
-#combo-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 10px;
-  font-family: 'Russo One', sans-serif;
-}
-
-#combo-pts {
-  color: #fff6d6;
-  font-size: 18px;
-  text-shadow: 0 2px 0 #24140d;
-}
-
-#combo-mult {
-  color: #ffd970;
-  font-size: 16px;
-  text-shadow: 0 2px 0 #24140d;
-}
-
-#combo-bar-wrap {
-  margin-top: 4px;
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.45);
-  overflow: hidden;
-}
-
-#combo-bar-fill {
-  width: 100%;
-  height: 100%;
-  transform-origin: left center;
-  background: linear-gradient(90deg, #ff9924, #ffe85c);
-}
-
-#trick-feed {
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 3px;
 }
 
+#combo-header {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 7px;
+  font-family: 'Russo One', 'Rubik', sans-serif;
+}
+
+#combo-pts {
+  color: #ffd83d;
+  font-size: clamp(16px, 2.3vw, 22px);
+  line-height: 1.05;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
+}
+
+#combo-mult {
+  color: #ffe866;
+  font-size: clamp(16px, 2.3vw, 22px);
+  line-height: 1.05;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
+}
+
+#combo-bar-wrap {
+  width: 118px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
+#combo-bar-fill {
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #ffca28, #fff176);
+}
+
+#trick-feed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
 .trick-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: rgba(36, 20, 13, 0.82);
-  border: 1.5px solid rgba(255, 217, 112, 0.6);
-  color: #ffe89e;
-  font-size: 12px;
+  gap: 4px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: #ffffff;
+  font-family: 'Rubik', sans-serif;
+  font-size: clamp(12px, 1.7vw, 15px);
   font-weight: 800;
   white-space: nowrap;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
 }
 
 /* Плашка «Поверните телефон горизонтально» — автоматически скрыта в горизонтальном режиме */
@@ -336,14 +363,14 @@ body.hud-hidden #btn-hide-hud:active {
   left: 50%;
   transform: translate(-50%, -50%);
   padding: 12px 20px;
-  border-radius: 16px;
-  background: rgba(36, 20, 13, 0.90);
-  border: 2.5px solid #ffd970;
-  color: #fff6e0;
+  border-radius: 14px;
+  background: rgba(18, 18, 22, 0.82);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  color: #ffffff;
   font-size: 14px;
   font-weight: 800;
   text-align: center;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
   display: none;
   align-items: center;
   justify-content: center;
@@ -357,7 +384,7 @@ body.hud-hidden #btn-hide-hud:active {
   }
 }
 
-/* Плашка схваченного пятаком предмета */
+/* Подпись схваченного пятаком предмета */
 #grab-badge {
   position: fixed;
   bottom: 92px;
@@ -366,24 +393,24 @@ body.hud-hidden #btn-hide-hud:active {
   display: none;
   align-items: center;
   gap: 8px;
-  padding: 7px 14px;
+  padding: 6px 14px;
   border-radius: 999px;
-  background: rgba(42, 18, 28, 0.88);
-  border: 2px solid #ff8cc8;
-  color: #ffe8f4;
+  background: rgba(18, 18, 22, 0.58);
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 800;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
   pointer-events: none;
   z-index: 38;
 }
 
 #grab-badge .act-svg {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
 }
 
-/* Нижняя кнопка посадки/выхода из трактора */
+/* Нижняя кнопка посадки/выхода из трактора (в том же полупрозрачном тёмно-сером стиле) */
 #center-bottom-bar {
   position: fixed;
   bottom: max(22px, env(safe-area-inset-bottom));
@@ -399,20 +426,23 @@ body.hud-hidden #btn-hide-hud:active {
   gap: 8px;
   padding: 10px 18px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #2d8ef0 0%, #195fa8 100%);
-  border: 2.5px solid #24140d;
-  box-shadow: 0 4px 0 #24140d, 0 8px 18px rgba(0, 0, 0, 0.45);
+  background: rgba(18, 18, 22, 0.62);
+  border: 2px solid rgba(255, 255, 255, 0.48);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
   color: #ffffff;
-  font-family: 'Russo One', sans-serif;
-  font-size: 14px;
+  font-family: 'Rubik', sans-serif;
+  font-size: 13px;
+  font-weight: 800;
   letter-spacing: 0.4px;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
   cursor: pointer;
   pointer-events: auto;
+  transition: transform 0.1s ease, background 0.15s ease;
 }
 
 #tractor-btn:active {
-  transform: translateY(2px);
-  box-shadow: 0 2px 0 #24140d;
+  transform: scale(0.94);
+  background: rgba(18, 18, 22, 0.82);
 }
 
 /* Подсказка управления для ПК */
@@ -423,10 +453,11 @@ body.hud-hidden #btn-hide-hud:active {
   transform: translateX(-50%);
   padding: 4px 12px;
   border-radius: 999px;
-  background: rgba(20, 14, 10, 0.55);
-  color: rgba(255, 245, 224, 0.85);
+  background: rgba(18, 18, 22, 0.48);
+  color: rgba(255, 255, 255, 0.88);
   font-size: 11px;
   font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
   white-space: nowrap;
   pointer-events: none;
   z-index: 20;
@@ -446,6 +477,7 @@ body.hud-hidden #btn-hide-hud:active {
   z-index: 35;
 }
 
+/* Левый нижний угол: нейтральный полупрозрачный серый кружок внутри тонкого белого кольца */
 #joystick-zone {
   position: fixed;
   left: max(20px, env(safe-area-inset-left));
@@ -453,9 +485,9 @@ body.hud-hidden #btn-hide-hud:active {
   width: 124px;
   height: 124px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 245, 225, 0.16) 0%, rgba(36, 20, 13, 0.45) 100%);
-  border: 2.5px solid rgba(255, 228, 170, 0.55);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  background: rgba(18, 18, 22, 0.28);
+  border: 2px solid rgba(255, 255, 255, 0.48);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.32);
   pointer-events: auto;
   touch-action: none;
 }
@@ -464,13 +496,13 @@ body.hud-hidden #btn-hide-hud:active {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 52px;
-  height: 52px;
+  width: 50px;
+  height: 50px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #ffe6a3 0%, #d98e2b 65%, #8a4b12 100%);
-  border: 2.5px solid #24140d;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+  background: rgba(210, 214, 222, 0.56);
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.38);
   pointer-events: none;
 }
 
@@ -486,47 +518,45 @@ body.hud-hidden #btn-hide-hud:active {
   pointer-events: none;
 }
 
+/* Базовый стиль кнопок действий: полупрозрачный тёмно-серый круг с тонкой белой рамкой */
 .act-btn {
-  width: 70px;
-  height: 70px;
+  width: 74px;
+  height: 74px;
   border-radius: 50%;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  background: linear-gradient(180deg, rgba(110, 69, 38, 0.90) 0%, rgba(70, 41, 21, 0.94) 100%);
-  border: 2.5px solid #24140d;
-  box-shadow: 0 4px 0 #24140d, 0 6px 14px rgba(0, 0, 0, 0.45);
-  color: #fff6e0;
-  font-family: 'Rubik', sans-serif;
-  font-size: 9px;
-  font-weight: 900;
-  letter-spacing: 0.3px;
+  padding: 0;
+  background: rgba(18, 18, 22, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+  color: #ffffff;
   cursor: pointer;
   pointer-events: auto;
   touch-action: none;
-  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+  transition: transform 0.08s ease, box-shadow 0.1s ease, filter 0.12s ease, background 0.12s ease;
 }
 
 .act-svg {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   display: block;
   pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
 }
 
 .act-btn.pressed,
 .act-btn:active {
-  transform: scale(0.92) translateY(2px);
+  transform: scale(0.90);
+  background: rgba(18, 18, 22, 0.78);
 }
 
 .act-btn.active-mode {
   border-color: #ffe44a;
-  box-shadow: 0 0 16px rgba(255, 224, 74, 0.85), 0 3px 0 #24140d;
+  box-shadow: 0 0 14px rgba(255, 224, 74, 0.8), 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
-/* Пользовательские круглые PNG-иконки кнопок действий (без текста и стандартных SVG) */
+/* 3 готовые белые силуэтные PNG-иконки (Рэгдолл, Боднуть, Пятак) — оставлены без изменений */
 .act-btn.custom-icon-btn {
   width: 74px;
   height: 74px;
@@ -561,20 +591,29 @@ body.hud-hidden #btn-hide-hud:active {
   filter: brightness(1.08);
 }
 
+/* 4-я кнопка Прыжок: единый стиль с 3 готовыми иконками — полупрозрачный тёмно-серый круг + белая стрелка вверх */
 #btn-jump {
-  width: 76px;
-  height: 76px;
-  background: linear-gradient(180deg, #43a84a 0%, #26702d 100%);
+  width: 74px;
+  height: 74px;
+  background: rgba(18, 18, 22, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+}
+
+#btn-jump .jump-arrow-svg {
+  width: 36px;
+  height: 36px;
 }
 
 .tractor-act-btn {
   display: none;
-  background: linear-gradient(180deg, #e07b24 0%, #9c4610 100%);
+  background: rgba(18, 18, 22, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.45);
 }
 
 #btn-tr-nitro.boosting {
-  background: linear-gradient(180deg, #ff5414 0%, #b8200d 100%);
-  box-shadow: 0 0 18px rgba(255, 110, 30, 0.92), 0 3px 0 #24140d;
+  background: rgba(235, 90, 20, 0.72);
+  border-color: #ffd83d;
+  box-shadow: 0 0 16px rgba(255, 130, 30, 0.85);
 }
 
 /* Подсказка при открытии через file:// */
@@ -585,9 +624,9 @@ body.hud-hidden #btn-hide-hud:active {
   transform: translateX(-50%) translateY(16px);
   padding: 10px 16px;
   border-radius: 12px;
-  background: rgba(36, 20, 13, 0.92);
-  border: 2px solid #ffd970;
-  color: #fff6e0;
+  background: rgba(18, 18, 22, 0.88);
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 700;
   opacity: 0;
@@ -604,23 +643,26 @@ body.hud-hidden #btn-hide-hud:active {
 @media (max-height: 460px) {
   #radar-wrap,
   #radar-canvas {
-    width: 74px;
-    height: 74px;
+    width: 70px;
+    height: 70px;
   }
   #joystick-zone {
     width: 108px;
     height: 108px;
   }
-  .act-btn {
-    width: 60px;
-    height: 60px;
+  #joystick-knob {
+    width: 44px;
+    height: 44px;
   }
-  .act-btn.custom-icon-btn {
+  .act-btn,
+  .act-btn.custom-icon-btn,
+  #btn-jump {
     width: 64px;
     height: 64px;
   }
-  #btn-jump {
-    width: 66px;
-    height: 66px;
+  .act-svg,
+  #btn-jump .jump-arrow-svg {
+    width: 30px;
+    height: 30px;
   }
 }

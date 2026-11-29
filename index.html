@@ -7,15 +7,15 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <meta name="theme-color" content="#4a2e1b" />
+  <meta name="theme-color" content="#121216" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Хряк Симулятор" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@700;800;900&family=Russo+One&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=22" />
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@600;700;800;900&family=Russo+One&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css?v=24" />
   <script>
     (function () {
       function showFatalError(title, detail) {
@@ -93,29 +93,12 @@
   <div id="crosshair"></div>
   <div id="float-layer"></div>
 
-  <!-- Верхний HUD + круглый радар 90x90 px в левом верхнем углу -->
+  <!-- Верхний HUD: слева жёлуди + радар, справа 3 чистые белые иконки без подложек -->
   <div id="top-bar">
     <div class="hud-left-stack">
-      <div class="hud-col">
-        <div class="wood-pill" id="score-pill">
-          <svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-            <path d="M9 6H23V13C23 17.5 19.8 20.5 16 20.5C12.2 20.5 9 17.5 9 13V6Z" fill="#ffd447" stroke="#24140d" stroke-width="2.4" stroke-linejoin="round"/>
-            <path d="M9 8H5.5C4.5 8 4 8.8 4 9.8C4 13 6.2 15.2 9 15.5" stroke="#e8a838" stroke-width="2.4" stroke-linecap="round"/>
-            <path d="M23 8H26.5C27.5 8 28 8.8 28 9.8C28 13 25.8 15.2 23 15.5" stroke="#e8a838" stroke-width="2.4" stroke-linecap="round"/>
-            <path d="M16 20.5V25M11 25H21" stroke="#24140d" stroke-width="2.6" stroke-linecap="round"/>
-            <rect x="10" y="25" width="12" height="3.5" rx="1.5" fill="#e8a838" stroke="#24140d" stroke-width="2.2"/>
-          </svg>
-          <span id="score-val">0</span>
-        </div>
-
-        <div class="wood-pill acorn-pill" id="acorn-pill">
-          <svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-            <path d="M16 4C17.5 4 18.5 5.2 18.2 7" stroke="#6b4226" stroke-width="2.5" stroke-linecap="round"/>
-            <path d="M8 14C8 21.5 11.8 27 16 28.5C20.2 27 24 21.5 24 14H8Z" fill="#ffd23f" stroke="#24140d" stroke-width="2.4" stroke-linejoin="round"/>
-            <path d="M6.5 12C6.5 8.8 10.5 7 16 7C21.5 7 25.5 8.8 25.5 12C25.5 13.8 23.5 14.5 16 14.5C8.5 14.5 6.5 13.8 6.5 12Z" fill="#9c5a25" stroke="#24140d" stroke-width="2.4"/>
-          </svg>
-          <span id="acorn-val">0/10</span>
-        </div>
+      <div class="acorn-hud" id="acorn-pill">
+        <span id="acorn-val">Жёлуди: 0 / 10</span>
+        <div id="acorn-bar-wrap"><div id="acorn-bar-fill"></div></div>
       </div>
 
       <div id="radar-row">
@@ -126,67 +109,52 @@
       </div>
     </div>
 
-    <div class="hud-col">
-      <button class="hud-btn" id="btn-breed" style="display:none" hidden aria-hidden="true">
-        <svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-          <path d="M5 11L3 5L11 8Z" fill="#e8a88c" stroke="#24140d" stroke-width="2.4" stroke-linejoin="round"/>
-          <path d="M27 11L29 5L21 8Z" fill="#e8a88c" stroke="#24140d" stroke-width="2.4" stroke-linejoin="round"/>
-          <ellipse cx="16" cy="18" rx="12" ry="10.5" fill="#f2bca0" stroke="#24140d" stroke-width="2.4"/>
-          <path d="M11 8.2C14 7.2 18 7.2 21 8.2L20 11H12Z" fill="#2b211e"/>
-          <circle cx="11" cy="14.5" r="1.7" fill="#24140d"/>
-          <circle cx="21" cy="14.5" r="1.7" fill="#24140d"/>
-          <ellipse cx="16" cy="20.5" rx="6.2" ry="4.4" fill="#f28d93" stroke="#24140d" stroke-width="2.2"/>
-          <ellipse cx="13.8" cy="20.5" rx="1.3" ry="1.8" fill="#4f221e"/>
-          <ellipse cx="18.2" cy="20.5" rx="1.3" ry="1.8" fill="#4f221e"/>
-        </svg>
-        <span>Обычный хряк</span>
-      </button>
+    <div class="hud-col hud-right-icons">
+      <button class="hud-btn" id="btn-breed" style="display:none" hidden aria-hidden="true"></button>
 
-      <button class="hud-btn" id="btn-cam">
+      <!-- 1. Камера (1-е / 3-е лицо) -->
+      <button class="hud-icon-btn" id="btn-cam" aria-label="Сменить камеру" title="Камера (3-е / 1-е лицо)">
         <svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-          <path d="M3 16C6.5 9.5 11 7 16 7C21 7 25.5 9.5 29 16C25.5 22.5 21 25 16 25C11 25 6.5 22.5 3 16Z" fill="#fff6e3" stroke="#24140d" stroke-width="2.4" stroke-linejoin="round"/>
-          <circle cx="16" cy="16" r="5.5" fill="#4b89c2" stroke="#24140d" stroke-width="2.2"/>
-          <circle cx="16" cy="16" r="2.4" fill="#24140d"/>
-          <circle cx="14.2" cy="14" r="1.4" fill="#ffffff"/>
-        </svg>
-        <span>3-е лицо</span>
-      </button>
-
-      <button class="hud-btn icon-only" id="btn-sound" aria-label="Звук">
-        <svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-          <path d="M6 12H11L18 6V26L11 20H6V12Z" fill="#ffd466" stroke="#24140d" stroke-width="2.4" stroke-linejoin="round"/>
-          <path d="M22 11.5C23.8 13.5 23.8 18.5 22 20.5" stroke="#fff5e1" stroke-width="2.4" stroke-linecap="round"/>
-          <path d="M25.5 8.5C28.5 12.2 28.5 19.8 25.5 23.5" stroke="#e8a838" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M3 16C6.5 10 11 7.5 16 7.5C21 7.5 25.5 10 29 16C25.5 22 21 24.5 16 24.5C11 24.5 6.5 22 3 16Z" stroke="#ffffff" stroke-width="2.6" stroke-linejoin="round"/>
+          <circle cx="16" cy="16" r="4.5" fill="#ffffff"/>
         </svg>
       </button>
 
-      <button class="hud-btn icon-only" id="btn-reset" aria-label="Сброс">
+      <!-- 2. Звук -->
+      <button class="hud-icon-btn" id="btn-sound" aria-label="Звук" title="Звук">
         <svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-          <path d="M25 15C25 20.5 20.5 25 15 25C9.5 25 5 20.5 5 15C5 9.5 9.5 5 15 5C18.5 5 21.5 6.8 23.3 9.5" stroke="#ffd970" stroke-width="3" stroke-linecap="round"/>
-          <path d="M24 4.5V10.5H18" stroke="#ffd970" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M5 12H10.5L18 6V26L10.5 20H5V12Z" fill="#ffffff"/>
+          <path d="M22 11.5C24 13.8 24 18.2 22 20.5" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
+          <path d="M25.8 8.2C29 12.2 29 19.8 25.8 23.8" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
         </svg>
       </button>
 
-      <button class="hud-btn icon-only" id="btn-hide-hud" aria-label="Скрыть интерфейс" title="Скрыть интерфейс (съёмка)">
-        <svg class="ui-svg eye-open-svg" viewBox="0 0 32 32" fill="none">
-          <path d="M3 16C6.5 9.5 11 7 16 7C21 7 25.5 9.5 29 16C25.5 22.5 21 25 16 25C11 25 6.5 22.5 3 16Z" fill="#fff6e3" stroke="#24140d" stroke-width="2.4" stroke-linejoin="round"/>
-          <circle cx="16" cy="16" r="5" fill="#ffd466" stroke="#24140d" stroke-width="2.2"/>
-          <circle cx="16" cy="16" r="2.2" fill="#24140d"/>
+      <!-- 3. Сброс песочницы -->
+      <button class="hud-icon-btn" id="btn-reset" aria-label="Сброс" title="Сбросить песочницу">
+        <svg class="ui-svg" viewBox="0 0 32 32" fill="none">
+          <path d="M25.5 16C25.5 21.2 21.2 25.5 16 25.5C10.8 25.5 6.5 21.2 6.5 16C6.5 10.8 10.8 6.5 16 6.5C19.3 6.5 22.2 8.2 23.9 10.8" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"/>
+          <path d="M25 5.2V11.2H19" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </button>
     </div>
   </div>
 
-  <!-- Компактная янтарно-рубиновая комбо-панель сверху -->
-  <div id="combo-panel">
-    <div id="combo-card">
-      <div id="combo-header">
-        <span id="combo-pts">+0</span>
-        <span id="combo-mult">x1</span>
-      </div>
-      <div id="combo-bar-wrap"><div id="combo-bar-fill"></div></div>
+  <!-- Верх по центру: парящий счётчик очков, жёлтое комбо с множителем и белая строка трюка -->
+  <div id="top-center-hud">
+    <div id="score-pill">
+      <span id="score-val">0</span>
     </div>
-    <div id="trick-feed"></div>
+
+    <div id="combo-panel">
+      <div id="combo-card">
+        <div id="combo-header">
+          <span id="combo-pts">+0</span>
+          <span id="combo-mult">×1</span>
+        </div>
+        <div id="combo-bar-wrap"><div id="combo-bar-fill"></div></div>
+      </div>
+      <div id="trick-feed"></div>
+    </div>
   </div>
 
   <div id="rotate-tip">Поверните телефон горизонтально</div>
@@ -195,17 +163,16 @@
   <div id="center-bottom-bar">
     <button id="tractor-btn">
       <svg class="ui-svg" viewBox="0 0 32 32" fill="none">
-        <rect x="15" y="5" width="3" height="7" rx="1" fill="#453d3a" stroke="#24140d" stroke-width="2"/>
-        <path d="M6 11H16V17H26V22H6V11Z" fill="#328be0" stroke="#24140d" stroke-width="2.3" stroke-linejoin="round"/>
-        <circle cx="10.5" cy="22.5" r="5.5" fill="#2b2b30" stroke="#24140d" stroke-width="2.3"/>
-        <circle cx="10.5" cy="22.5" r="2.2" fill="#f2be32"/>
-        <circle cx="23" cy="24" r="3.8" fill="#2b2b30" stroke="#24140d" stroke-width="2.3"/>
+        <rect x="15" y="5" width="3" height="7" rx="1" fill="#ffffff"/>
+        <path d="M6 11H16V17H26V22H6V11Z" fill="#ffffff"/>
+        <circle cx="10.5" cy="22.5" r="5" fill="#121216" stroke="#ffffff" stroke-width="2.2"/>
+        <circle cx="23" cy="24" r="3.4" fill="#121216" stroke="#ffffff" stroke-width="2.2"/>
       </svg>
       <span>СЕСТЬ В ТРАКТОР</span>
     </button>
   </div>
 
-  <div id="pc-help">WASD — бег · Shift — нитро · Пробел — прыжок · ЛКМ/F — боднуть/гудок · E/ПКМ — пятак · R — рэгдолл · T — трактор · V — камера</div>
+  <div id="pc-help">WASD — бег · Shift — нитро · Пробел — прыжок · ЛКМ/F — боднуть/гудок · E/ПКМ — пятак · R — рэгдолл · T — трактор · V — камера · H — скрыть HUD</div>
 
   <!-- Сенсорное управление -->
   <div id="touch-controls">
@@ -226,32 +193,29 @@
         <img class="custom-act-icon" src="./icons/icon_dash.png.png" alt="Боднуть" draggable="false" />
       </button>
 
-      <button class="act-btn tractor-act-btn" id="btn-tr-horn">
+      <button class="act-btn tractor-act-btn" id="btn-tr-horn" aria-label="Гудок">
         <svg class="act-svg" viewBox="0 0 32 32" fill="none">
-          <path d="M6 13H11L21 7V25L11 19H6V13Z" fill="#ffd447" stroke="#24140d" stroke-width="2.3" stroke-linejoin="round"/>
-          <path d="M24 11.5C26.2 13.8 26.2 18.2 24 20.5" stroke="#fff5e1" stroke-width="2.5" stroke-linecap="round"/>
-          <path d="M27 8.5C30.2 12.2 30.2 19.8 27 23.5" stroke="#ffd970" stroke-width="2.5" stroke-linecap="round"/>
+          <path d="M5 13H10.5L20.5 7V25L10.5 19H5V13Z" fill="#ffffff"/>
+          <path d="M23.8 11.5C26 13.8 26 18.2 23.8 20.5" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
+          <path d="M27 8.5C30 12.2 30 19.8 27 23.5" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
         </svg>
-        <span>ГУДОК</span>
       </button>
 
-      <button class="act-btn tractor-act-btn" id="btn-tr-nitro">
+      <button class="act-btn tractor-act-btn" id="btn-tr-nitro" aria-label="Нитро">
         <svg class="act-svg" viewBox="0 0 32 32" fill="none">
-          <path d="M17.5 3L7 18H15L13 29L25 13H17L17.5 3Z" fill="#ffd970" stroke="#24140d" stroke-width="2.4" stroke-linejoin="round"/>
+          <path d="M18 3L7 18H15L13 29L25 13H17L18 3Z" fill="#ffffff"/>
         </svg>
-        <span>НИТРО</span>
       </button>
 
-      <button class="act-btn" id="btn-jump">
-        <svg class="act-svg" viewBox="0 0 32 32" fill="none">
-          <path d="M16 4L27 16H20.5V27.5H11.5V16H5L16 4Z" fill="#ffd970" stroke="#24140d" stroke-width="2.5" stroke-linejoin="round"/>
-          <path d="M16 8.5L21 14H17.5V24.5H14.5V14H11L16 8.5Z" fill="#fff9db"/>
+      <!-- 4-я кнопка: Прыжок в едином полупрозрачном тёмно-сером стиле с белой стрелкой вверх -->
+      <button class="act-btn" id="btn-jump" aria-label="Прыжок">
+        <svg class="act-svg jump-arrow-svg" viewBox="0 0 32 32" fill="none">
+          <path d="M16 5L26.5 16.5H20V27H12V16.5H5.5L16 5Z" fill="#ffffff"/>
         </svg>
-        <span>ПРЫЖОК</span>
       </button>
     </div>
   </div>
-  <script type="module" src="./game.js?v=22"></script>
+  <script type="module" src="./game.js?v=24"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       window.addEventListener('load', function () {
